@@ -1,6 +1,6 @@
 // 앱 화면을 폰에 저장해 두고, 인터넷이 안 될 때도 열리게 하는 서비스 워커.
 // 인터넷이 될 때는 항상 최신 파일을 받아오고, 안 될 때만 저장본을 씁니다.
-const CACHE = 'ai-memo-v1';
+const CACHE = 'ai-memo-v2';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => {

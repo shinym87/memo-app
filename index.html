@@ -37,6 +37,12 @@
     border-radius: 10px; padding: 10px 12px; outline: none; }
   textarea:focus, input:focus, select:focus { border-color: var(--accent); }
   textarea { min-height: 84px; resize: vertical; }
+  .field { position: relative; flex: 1; min-width: 0; }
+  .field textarea { padding-right: 44px; }
+  .field input { padding-right: 40px; }
+  .clear { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
+    background: var(--line); color: var(--muted); font-size: 18px; line-height: 32px; text-align: center; }
+  .field.search .clear { top: 50%; transform: translateY(-50%); width: 28px; height: 28px; line-height: 28px; font-size: 16px; }
   .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
   .row > select, .row > input { flex: 1; min-width: 0; }
   button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink);
@@ -138,7 +144,10 @@
   <!-- 메모 -->
   <section id="view-memo" class="view active">
     <div class="card">
-      <textarea id="input" placeholder="떠오른 걸 말하거나 적어두세요&#10;예: 디럭스 유모차 12월 둘째주 내에 사야돼"></textarea>
+      <div class="field">
+        <textarea id="input" placeholder="떠오른 걸 말하거나 적어두세요&#10;예: 디럭스 유모차 12월 둘째주 내에 사야돼"></textarea>
+        <button id="clearInput" class="clear hidden" aria-label="입력 내용 모두 지우기">✕</button>
+      </div>
       <div class="row">
         <button id="micBtn" class="mic" aria-label="음성으로 메모"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
         <select id="catSelect" aria-label="카테고리"></select>
@@ -158,7 +167,10 @@
   <section id="view-search" class="view">
     <div class="card">
       <div class="row" style="margin-top:0">
-        <input id="q" type="search" placeholder="예: 유모차 언제까지 사야 돼?" enterkeyhint="search">
+        <div class="field search">
+          <input id="q" type="text" placeholder="예: 유모차 언제까지 사야 돼?" enterkeyhint="search">
+          <button id="clearQ" class="clear hidden" aria-label="검색어 모두 지우기">✕</button>
+        </div>
         <button id="qMic" class="mic small" aria-label="음성으로 찾기"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
       </div>
       <button id="askBtn" class="primary wide">AI에게 묻기</button>
@@ -520,7 +532,7 @@ async function saveMemo() {
     catLocked: !!sel, type: '생각', due: null, dueText: null, done: false, source: 'app', status: 'pending', error: null };
   memos.unshift(m);
   await DB.put(m);
-  $('#input').value = '';
+  $('#input').value = ''; syncClearInput();
   $('#catSelect').value = '';
   render();
   if (!S.key) toast('저장했어요 · 설정에서 AI 키를 넣으면 정리돼요', 3200);
@@ -801,7 +813,7 @@ function listen(target, btn, hint, onDone) {
   rec.onresult = e => {
     let t = ''; for (const r of e.results) t += r[0].transcript;
     target.value = base + t; heard = true;
-    if (target === $('#q')) localSearch();
+    target.dispatchEvent(new Event('input')); // ✕ 버튼 표시, 검색어면 바로 단어 검색
   };
   rec.onerror = e => {
     if (e.error === 'not-allowed') toast('마이크 권한을 허용해 주세요');
@@ -1067,6 +1079,21 @@ function showView(v) {
 // ---------- 연결 ----------
 document.querySelectorAll('nav.tabs button').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
 $('#saveBtn').addEventListener('click', saveMemo);
+// 입력칸 모두 지우기 (✕ 버튼, 5초 동안 되돌리기 가능)
+function bindClear(input, btn, after) {
+  const sync = () => btn.classList.toggle('hidden', !input.value);
+  input.addEventListener('input', sync);
+  btn.addEventListener('click', () => {
+    if (rec) rec.stop();
+    const prev = input.value;
+    input.value = ''; sync(); input.focus();
+    if (after) after();
+    toast('지웠어요', 5000, '되돌리기', () => { input.value = prev; sync(); if (after) after(); });
+  });
+  return sync;
+}
+const syncClearInput = bindClear($('#input'), $('#clearInput'));
+const syncClearQ = bindClear($('#q'), $('#clearQ'), () => localSearch());
 $('#input').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saveMemo(); });
 $('#micBtn').addEventListener('click', () => listen($('#input'), $('#micBtn'), $('#micHint'), () => { if (S.autoSave) saveMemo(); }));
 $('#catSelect').addEventListener('change', e => {

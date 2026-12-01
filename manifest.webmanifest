@@ -1,6 +1,6 @@
 {
   "name": "AI 메모",
-  "short_name": "메모",
+  "short_name": "AI 메모",
   "description": "떠오른 걸 말하면 정리해서 적어두고, 말로 찾아주는 메모 앱",
   "lang": "ko",
   "start_url": "./",
