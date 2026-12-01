@@ -137,6 +137,14 @@
     transition: 0.2s; pointer-events: none; max-width: 90vw; text-align: center; z-index: 10; }
   #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   #toast.show.has-act { pointer-events: auto; }
+  header .hbtns { display: flex; gap: 8px; align-items: center; }
+  #syncTop { padding: 5px 12px; font-size: 13px; border-radius: 99px; }
+  #roBanner { background: var(--accent-soft); color: var(--accent); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 12px; font-size: 14px; }
+  /* 읽기 전용 기기: 메모를 바꾸는 화면 요소를 모두 숨김 */
+  body.readonly #captureCard, body.readonly .actions, body.readonly .swipe-act, body.readonly #editBox,
+  body.readonly #notionSection, body.readonly #importBtn, body.readonly #addCatBtn, body.readonly #trashEmpty,
+  body.readonly .trash-item .actions { display: none !important; }
+  body:not(.readonly) #roBanner { display: none; }
   body.selecting #toast { bottom: calc(130px + env(safe-area-inset-bottom)); }
   .edit-item { padding: 8px 0; border-bottom: 1px dashed var(--line); }
   .edit-item:last-of-type { border-bottom: 0; }
@@ -158,13 +166,17 @@
 <body>
 <header>
   <h1 id="title">AI 메모</h1>
-  <span id="netBadge" class="hidden">오프라인 · 원문만 저장</span>
+  <div class="hbtns">
+    <span id="netBadge" class="hidden">오프라인 · 원문만 저장</span>
+    <button id="syncTop" class="hidden">동기화</button>
+  </div>
 </header>
 
 <main>
   <!-- 메모 -->
   <section id="view-memo" class="view active">
-    <div class="card">
+    <div id="roBanner">읽기 전용 기기예요 · 메모는 폰에서 고치고, 여기서는 <b>받기</b>로 최신 내용을 봐요</div>
+    <div class="card" id="captureCard">
       <div class="field">
         <textarea id="input" autocomplete="off" placeholder="떠오른 걸 말하거나 적어두세요&#10;예: 디럭스 유모차 12월 둘째주 내에 사야돼"></textarea>
         <button id="clearInput" class="clear hidden" aria-label="입력 내용 모두 지우기">✕</button>
@@ -218,6 +230,20 @@
       <label class="check"><input type="checkbox" id="autoSave"> 음성 입력이 끝나면 바로 저장</label>
     </div>
 
+    <div id="syncSection" class="hidden">
+      <div class="section-title">구글 드라이브 동기화</div>
+      <div class="card">
+        <p>폰과 PC의 메모를 구글 드라이브로 맞춰요. 드라이브의 앱 전용 숨김 폴더에 파일 하나만 저장하고, 다른 드라이브 파일에는 접근하지 않아요.</p>
+        <div class="btns">
+          <button id="syncBtn" class="primary">지금 동기화</button>
+          <button id="unlinkBtn">연결 끊기</button>
+        </div>
+        <div id="syncHint" class="hint"></div>
+        <label class="check"><input type="checkbox" id="roToggle"> 이 기기는 읽기 전용 (받기만 하고 고치지 않음)</label>
+      </div>
+    </div>
+
+    <div id="notionSection">
     <div class="section-title">노션에서 가져오기</div>
     <div class="card">
       <p>노션 표에서 ··· → 내보내기 → CSV로 받은 파일을 고르세요. 엑셀 파일은 "CSV UTF-8"로 저장하면 돼요. 같은 카테고리로 다시 가져오면 이전에 가져온 것을 새 내용으로 바꿔요(앱에서 직접 쓴 메모는 그대로).</p>
@@ -228,6 +254,7 @@
         <input id="csvFile" type="file" accept=".csv,text/csv" class="hidden">
       </div>
       <div id="csvHint" class="hint"></div>
+    </div>
     </div>
 
     <div class="section-title">휴지통</div>
@@ -342,6 +369,8 @@ const S = {
   get key() { return localStorage.getItem('gemini_key') || ''; },
   set key(v) { localStorage.setItem('gemini_key', v); },
   get autoSave() { return localStorage.getItem('auto_save') === '1'; },
+  get readonly() { return localStorage.getItem('readonly') === '1'; },
+  set readonly(v) { localStorage.setItem('readonly', v ? '1' : '0'); },
   set autoSave(v) { localStorage.setItem('auto_save', v ? '1' : '0'); },
 };
 
@@ -534,7 +563,7 @@ async function organize(m) {
 
 let processing = false;
 async function processPending() {
-  if (processing || !S.key || !navigator.onLine) return;
+  if (processing || !S.key || !navigator.onLine || S.readonly) return; // 읽기 전용 기기는 메모를 바꾸지 않음
   processing = true;
   try {
     for (const m of memos.filter(x => x.status === 'pending')) {
@@ -556,6 +585,7 @@ function scheduleRetry(at) {
 
 // ---------- 메모 저장 ----------
 async function saveMemo() {
+  if (S.readonly) return;
   const raw = $('#input').value.trim();
   if (!raw) { toast('내용을 말하거나 적어주세요'); return; }
   const sel = $('#catSelect').value;
@@ -666,7 +696,7 @@ async function deleteMemos(ids) {
   const removed = memos.filter(m => set.has(m.id));
   if (!removed.length) return;
   const now = Date.now();
-  removed.forEach(m => { m.deletedAt = now; });
+  removed.forEach(m => { m.deletedAt = now; m.updatedAt = now; });
   await DB.putMany(removed);
   memos = memos.filter(m => !set.has(m.id));
   trash = removed.concat(trash);
@@ -690,6 +720,7 @@ async function restoreMemos(ids) {
 }
 async function purgeMemos(ids) {
   const set = new Set(ids);
+  markPurged(ids);
   await DB.delMany(ids);
   trash = trash.filter(m => !set.has(m.id));
   render();
@@ -749,6 +780,7 @@ function closeSwipe(except) {
 }
 function bindGestures(box) {
   box.addEventListener('pointerdown', e => {
+    if (S.readonly) return;
     const w = e.target.closest('.memo-wrap');
     if (!w || e.target.closest('.swipe-act') || e.target.closest('.actions')) return;
     G.skipClick = false;
@@ -801,7 +833,8 @@ function bindGestures(box) {
 async function onMemoClick(e) {
   const w = e.target.closest('.memo-wrap'); if (!w) return;
   const m = memos.find(x => x.id === w.dataset.id); if (!m) return;
-  const act = e.target.closest('button, .b.st')?.dataset.act;
+  let act = e.target.closest('button, .b.st')?.dataset.act;
+  if (S.readonly) act = null; // 읽기 전용: 펼쳐 보기만 가능
   if (act === 'swdel') { swOpen = null; deleteMemos([m.id]); return; }
   if (G.skipClick) { G.skipClick = false; return; } // 밀기·꾹 누르기를 끝낼 때 생기는 클릭은 무시
   if (selectMode) {
@@ -951,7 +984,8 @@ async function askAI() {
     ans.textContent = str(r.answer) || '관련 메모를 찾지 못했어요.';
     const ids = (Array.isArray(r.ids) ? r.ids : []).map(String).filter(id => memos.some(m => m.id === id));
     renderResults(ids, true);
-    showEdits(Array.isArray(r.edits) ? r.edits : []);
+    if (S.readonly && Array.isArray(r.edits) && r.edits.length) ans.textContent += ' (이 기기는 읽기 전용이라 고치려면 폰에서 해주세요)';
+    else showEdits(Array.isArray(r.edits) ? r.edits : []);
   } catch (e) {
     ans.textContent = 'AI 실패: ' + (e.message === 'NO_KEY' ? 'API 키가 없어요' : e.message);
   }
@@ -1114,6 +1148,7 @@ async function importCSV(file) {
     const isOld = m => m.source === 'notion' && m.importKey === category;
     const old = memos.filter(isOld).map(m => m.id);
     const oldTrash = trash.filter(isOld).map(m => m.id);
+    markPurged(old.concat(oldTrash));
     await DB.delMany(old.concat(oldTrash));
     await DB.putMany(items);
     memos = memos.filter(m => !isOld(m)).concat(items);
@@ -1190,6 +1225,156 @@ async function saveSettings() {
   memos.forEach(m => { if (m.status === 'pending') m.error = null; });
   render();
   processPending();
+}
+
+// ---------- 구글 드라이브 동기화 ----------
+// 구글 클라우드에서 만든 "웹 애플리케이션" OAuth 클라이언트 ID. 공개돼도 되는 값이다 (비밀번호 secret은 쓰지 않음).
+const GOOGLE_CLIENT_ID = '';
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+const SYNC_FILE = 'ai-memo-sync.json';
+const PURGE_KEEP_DAYS = 180;
+
+// 영구 삭제한 메모 기록: 다른 기기에서 되살아나지 않게 동기화 파일에 함께 저장
+function getPurged() { try { return JSON.parse(localStorage.getItem('purged')) || {}; } catch { return {}; } }
+function setPurged(p) {
+  const limit = Date.now() - PURGE_KEEP_DAYS * 86400000;
+  const out = {}; Object.entries(p || {}).forEach(([id, t]) => { if (t > limit) out[id] = t; });
+  localStorage.setItem('purged', JSON.stringify(out));
+}
+function markPurged(ids) { const p = getPurged(); const now = Date.now(); ids.forEach(id => { p[id] = now; }); setPurged(p); }
+
+function localData() {
+  return { app: 'ai-memo', version: 1, exportedAt: new Date().toISOString(), categories: savedCats(), memos: memos.concat(trash), purged: getPurged() };
+}
+// 두 기기의 데이터를 합침: 같은 메모는 나중에 고친 쪽, 영구 삭제 기록이 있으면 제외
+function mergeData(a, b) {
+  if (!b) return a;
+  const purged = { ...(b.purged || {}) };
+  Object.entries(a.purged || {}).forEach(([id, t]) => { purged[id] = Math.max(t, purged[id] || 0); });
+  const byId = new Map();
+  for (const m of [...(a.memos || []), ...(b.memos || [])]) {
+    if (!m || !m.id || purged[m.id]) continue;
+    const cur = byId.get(m.id);
+    if (!cur || (m.updatedAt || 0) > (cur.updatedAt || 0)) byId.set(m.id, m);
+  }
+  const categories = [...new Set([...(a.categories || []), ...(b.categories || [])])];
+  return { app: 'ai-memo', version: 1, exportedAt: new Date().toISOString(), categories, memos: [...byId.values()], purged };
+}
+// 합친 결과로 이 기기의 저장소를 맞춤
+async function applyLocal(data) {
+  const all = (data.memos || []).filter(m => m && m.id && typeof m.raw === 'string');
+  const keep = new Set(all.map(m => m.id));
+  const gone = memos.concat(trash).filter(m => !keep.has(m.id)).map(m => m.id);
+  if (gone.length) await DB.delMany(gone);
+  await DB.putMany(all);
+  memos = all.filter(m => !m.deletedAt); trash = all.filter(m => m.deletedAt);
+  setPurged(data.purged);
+  (data.categories || []).forEach(addCategory);
+  sortMemos(); render();
+}
+
+let gToken = null, gTokenExp = 0, tokenClient = null, syncAfterLogin = false, syncing = false;
+function prepareGoogle() {
+  if (!GOOGLE_CLIENT_ID || tokenClient || !navigator.onLine) return;
+  const init = () => {
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID, scope: DRIVE_SCOPE,
+      callback: r => {
+        if (r.error) { syncAfterLogin = false; toast('구글 로그인이 완료되지 않았어요'); return; }
+        gToken = r.access_token; gTokenExp = Date.now() + (Number(r.expires_in) || 3600) * 1000;
+        localStorage.setItem('gdrive_linked', '1');
+        if (syncAfterLogin) { syncAfterLogin = false; runSync(); }
+      },
+      error_callback: e => { syncAfterLogin = false; toast(e && e.type === 'popup_closed' ? '구글 로그인 창이 닫혔어요' : '구글 로그인을 열지 못했어요'); },
+    });
+  };
+  if (window.google && google.accounts && google.accounts.oauth2) return init();
+  if (document.getElementById('gisScript')) return;
+  const sc = document.createElement('script');
+  sc.id = 'gisScript'; sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true;
+  sc.onload = init; sc.onerror = () => sc.remove();
+  document.head.appendChild(sc);
+}
+// 버튼을 누른 바로 그 순간에 로그인 창을 열어야 폰에서 막히지 않음
+function syncNow() {
+  if (!navigator.onLine) { toast('인터넷이 연결되면 동기화할 수 있어요'); return; }
+  if (!tokenClient) { prepareGoogle(); toast('구글 연결을 준비하고 있어요 · 잠시 후 다시 눌러주세요'); return; }
+  if (gToken && Date.now() < gTokenExp - 60000) { runSync(); return; }
+  syncAfterLogin = true;
+  tokenClient.requestAccessToken({ prompt: localStorage.getItem('gdrive_linked') ? '' : 'consent' });
+}
+async function gfetch(url, opts = {}) {
+  const res = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + gToken } });
+  if (res.status === 401) { gToken = null; throw new Error('구글 로그인이 만료됐어요 · 동기화를 다시 눌러주세요'); }
+  if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error('드라이브 오류: ' + (d.error?.message || res.status)); }
+  return res;
+}
+async function findSyncFile() {
+  const q = encodeURIComponent(`name='${SYNC_FILE}' and trashed=false`);
+  const r = await gfetch(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,modifiedTime)&orderBy=modifiedTime desc&pageSize=10`);
+  return ((await r.json()).files || [])[0] || null;
+}
+async function downloadSyncFile(id) {
+  const r = await gfetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`);
+  return r.json();
+}
+async function uploadSyncFile(id, data) {
+  const body = JSON.stringify(data);
+  if (id) {
+    await gfetch(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+    return id;
+  }
+  const bd = 'aimemo' + Date.now();
+  const meta = { name: SYNC_FILE, parents: ['appDataFolder'], mimeType: 'application/json' };
+  const multi = `--${bd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${bd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${body}\r\n--${bd}--`;
+  const r = await gfetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
+    { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${bd}` }, body: multi });
+  return (await r.json()).id;
+}
+async function runSync() {
+  if (syncing) return;
+  syncing = true; renderSync();
+  try {
+    const file = await findSyncFile();
+    const remote = file ? await downloadSyncFile(file.id) : null;
+    if (remote && remote.app !== 'ai-memo') throw new Error('드라이브의 동기화 파일을 읽지 못했어요');
+    if (S.readonly) {
+      if (!remote) throw new Error('드라이브에 아직 데이터가 없어요 · 폰에서 먼저 동기화해 주세요');
+      await applyLocal(remote);
+      localStorage.setItem('last_sync', JSON.stringify({ at: Date.now(), how: '받음' }));
+      toast(`받았어요 · 메모 ${memos.length}개`);
+    } else {
+      const before = memos.length;
+      const merged = mergeData(localData(), remote);
+      await applyLocal(merged);
+      await uploadSyncFile(file && file.id, merged);
+      localStorage.setItem('last_sync', JSON.stringify({ at: Date.now(), how: '보내고 받음' }));
+      const diff = memos.length - before;
+      toast(`동기화했어요 · 메모 ${memos.length}개${diff > 0 ? ` (새로 받은 메모 ${diff}개)` : ''}`);
+    }
+  } catch (e) {
+    toast(e.message, 4500);
+  } finally { syncing = false; renderSync(); }
+}
+function unlinkGoogle() {
+  if (gToken && window.google && google.accounts && google.accounts.oauth2) google.accounts.oauth2.revoke(gToken, () => {});
+  gToken = null; gTokenExp = 0;
+  localStorage.removeItem('gdrive_linked'); localStorage.removeItem('last_sync');
+  renderSync(); toast('구글 드라이브 연결을 끊었어요 · 드라이브 파일과 이 기기 메모는 그대로예요');
+}
+function renderSync() {
+  const on = !!GOOGLE_CLIENT_ID;
+  $('#syncSection').classList.toggle('hidden', !on);
+  $('#syncTop').classList.toggle('hidden', !on);
+  document.body.classList.toggle('readonly', S.readonly);
+  $('#roToggle').checked = S.readonly;
+  const label = S.readonly ? '받기' : '동기화';
+  $('#syncBtn').textContent = syncing ? '동기화 중…' : S.readonly ? '지금 받기' : '지금 동기화';
+  $('#syncTop').textContent = syncing ? '…' : label;
+  $('#syncBtn').disabled = $('#syncTop').disabled = syncing;
+  let last = null; try { last = JSON.parse(localStorage.getItem('last_sync')); } catch {}
+  $('#syncHint').textContent = !localStorage.getItem('gdrive_linked') ? '아직 연결하지 않았어요 · 처음 누르면 구글 로그인 창이 떠요'
+    : last ? `마지막 동기화: ${fmtTime(last.at)} (${last.how})` : '구글 계정이 연결돼 있어요';
 }
 
 // ---------- 화면 전환 ----------
@@ -1293,7 +1478,17 @@ $('#shareBackupBtn').addEventListener('click', shareBackup);
 $('#importBtn').addEventListener('click', () => $('#importFile').click());
 $('#importFile').addEventListener('change', e => { const f = e.target.files[0]; if (f) importBackup(f); e.target.value = ''; });
 $('#addCatBtn').addEventListener('click', () => { const c = prompt('추가할 카테고리 이름'); if (c && str(c)) { addCategory(c); render(); } });
-window.addEventListener('online', () => { render(); processPending(); });
+window.addEventListener('online', () => { render(); processPending(); prepareGoogle(); });
+$('#syncBtn').addEventListener('click', syncNow);
+$('#syncTop').addEventListener('click', syncNow);
+$('#unlinkBtn').addEventListener('click', unlinkGoogle);
+$('#roToggle').addEventListener('change', e => {
+  if (e.target.checked && !confirm('이 기기를 읽기 전용으로 바꿀까요?\n메모를 고칠 수 없고, 받기를 누르면 이 기기의 메모가 드라이브 내용으로 바뀌어요.')) { e.target.checked = false; return; }
+  S.readonly = e.target.checked;
+  if (selectMode) exitSelect();
+  hideEdits(); renderSync(); render();
+  toast(S.readonly ? '읽기 전용으로 바꿨어요' : '이제 이 기기에서도 메모를 고칠 수 있어요');
+});
 window.addEventListener('offline', render);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) processPending(); });
 
@@ -1311,11 +1506,13 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) proc
   try { await purgeExpired(); } catch {}
   sortMemos();
   render();
+  renderSync();
+  prepareGoogle();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   const p = new URLSearchParams(location.search);
   if (p.get('view') === 'search') { showView('search'); $('#q').focus(); }
-  else if (p.get('voice') === '1') { listen($('#input'), $('#micBtn'), $('#micHint'), () => { if (S.autoSave) saveMemo(); }); }
-  else $('#input').focus();
+  else if (p.get('voice') === '1' && !S.readonly) { listen($('#input'), $('#micBtn'), $('#micHint'), () => { if (S.autoSave) saveMemo(); }); }
+  else if (!S.readonly) $('#input').focus();
   processPending();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
