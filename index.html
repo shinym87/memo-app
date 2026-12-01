@@ -65,7 +65,15 @@
   .chip.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
   .chip small { opacity: 0.6; margin-left: 3px; }
   .listbar { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); margin: 2px 2px 8px; }
-  .listbar label { display: flex; gap: 6px; align-items: center; }
+  .tabs-st { display: flex; gap: 4px; background: var(--line); border-radius: 12px; padding: 4px; margin: 4px 0 6px; }
+  .tabs-st button { flex: 1; border: 0; border-radius: 9px; background: none; padding: 7px 0; font-size: 14px; color: var(--muted); }
+  .tabs-st button.on { background: var(--card); color: var(--ink); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+  .tabs-st small { margin-left: 3px; opacity: 0.6; }
+  .b.st { cursor: pointer; }
+  .b.st.open { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+  .b.st.done { background: var(--line); color: var(--muted); }
+  .b.st.hold { background: #eee3c4; color: #7a5b12; border-color: transparent; }
+  .memo.hold .text { color: var(--muted); }
   ul { list-style: none; margin: 0; padding: 0; }
   .memo-wrap { position: relative; margin-bottom: 8px; border-radius: var(--radius); overflow: hidden; touch-action: pan-y;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -83,9 +91,11 @@
   .ck.on::after { content: ''; width: 6px; height: 11px; border: solid var(--accent-ink); border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px, -1px); }
   .memo-wrap.selected .memo { border-color: var(--accent); background: var(--accent-soft); }
   .memo .lead { display: flex; align-items: flex-start; min-width: 0; }
-  #selBar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; align-items: center; gap: 8px; background: var(--card);
+  #selBar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--card);
     border-top: 1px solid var(--line); padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
   #selBar #selCount { flex: 1; font-weight: 600; }
+  #selBar .row2 { display: flex; gap: 6px; width: 100%; margin: 0; }
+  #selBar .row2 button { flex: 1; padding: 9px 0; }
   #selBar .del { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; }
   #toast button { margin-left: 10px; background: none; border: 0; color: var(--accent-soft); font-weight: 700; padding: 0; }
   .memo .top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
@@ -124,6 +134,7 @@
     transition: 0.2s; pointer-events: none; max-width: 90vw; text-align: center; z-index: 10; }
   #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   #toast.show.has-act { pointer-events: auto; }
+  body.selecting #toast { bottom: calc(130px + env(safe-area-inset-bottom)); }
   .edit-item { padding: 8px 0; border-bottom: 1px dashed var(--line); }
   .edit-item:last-of-type { border-bottom: 0; }
   .edit-item .before { color: var(--muted); text-decoration: line-through; font-size: 14px; word-break: break-word; }
@@ -162,10 +173,10 @@
       </div>
       <div id="micHint" class="hint"></div>
     </div>
+    <div id="stTabs" class="tabs-st"></div>
     <div id="chips" class="chips"></div>
     <div class="listbar">
       <span id="countText"></span>
-      <label><input type="checkbox" id="hideDone"> 완료 숨기기</label>
     </div>
     <ul id="list"></ul>
   </section>
@@ -261,7 +272,12 @@
   <button id="selCancel">취소</button>
   <span id="selCount">0개 선택</span>
   <button id="selAll">전체 선택</button>
-  <button id="selDel" class="del">삭제</button>
+  <div class="row2">
+    <button data-st="open">진행으로</button>
+    <button data-st="done">완료로</button>
+    <button data-st="hold">보류로</button>
+    <button id="selDel" class="del">삭제</button>
+  </div>
 </div>
 <div id="toast"></div>
 
@@ -329,7 +345,12 @@ const S = {
 let memos = [];
 let trash = [];
 const TRASH_DAYS = 30;
-const state = { filter: '전체', hideDone: localStorage.getItem('hide_done') === '1' };
+const state = { filter: '전체', st: 'open' };
+// 메모 상태: 진행(open) · 완료(done) · 보류(hold)
+const ST = { open: '진행', done: '완료', hold: '보류' };
+const stOf = m => (m.state && ST[m.state] ? m.state : (m.done ? 'done' : 'open'));
+function setSt(m, st) { m.state = st; m.done = st === 'done'; }
+const stRo = st => ST[st] + (st === 'open' ? '으로' : '로'); // 진행으로 · 완료로 · 보류로
 
 function savedCats() {
   try { const c = JSON.parse(localStorage.getItem('categories')); if (Array.isArray(c)) return c; } catch {}
@@ -537,7 +558,7 @@ async function saveMemo() {
   const sel = $('#catSelect').value;
   const now = Date.now();
   const m = { id: uid(), createdAt: now, updatedAt: now, raw, text: raw, title: '', category: sel || '미분류',
-    catLocked: !!sel, type: '생각', due: null, dueText: null, done: false, source: 'app', status: 'pending', error: null };
+    catLocked: !!sel, type: '생각', due: null, dueText: null, done: false, state: 'open', source: 'app', status: 'pending', error: null };
   memos.unshift(m);
   await DB.put(m);
   $('#input').value = ''; syncClearInput();
@@ -566,8 +587,9 @@ function fmtTime(ts) {
 function memoHTML(m, open) {
   const b = [`<span class="b cat">${esc(m.category)}</span>`];
   if (m.status !== 'pending' && m.type) b.push(`<span class="b">${esc(m.type)}</span>`);
-  if (m.due && !m.done) { const d = dday(m.due); b.push(`<span class="b due${d.over ? ' over' : ''}">${d.label}</span>`); }
-  if (m.done) b.push('<span class="b">완료</span>');
+  const st = stOf(m);
+  b.unshift(`<span class="b st ${st}" data-act="cycle">${ST[st]}</span>`);
+  if (m.due && st === 'open') { const d = dday(m.due); b.push(`<span class="b due${d.over ? ' over' : ''}">${d.label}</span>`); }
   if (m.source === 'notion') b.push('<span class="b notion">노션</span>');
   if (m.status === 'pending') {
     const busy = S.key && navigator.onLine && !m.error;
@@ -579,16 +601,16 @@ function memoHTML(m, open) {
   return `<li class="memo-wrap${sel ? ' selected' : ''}" data-id="${m.id}">
     <div class="swipe-act l"><button data-act="swdel">삭제</button></div>
     <div class="swipe-act r"><button data-act="swdel">삭제</button></div>
-    <div class="memo${m.done ? ' done' : ''}${open && !selectMode ? ' open' : ''}">
+    <div class="memo${st !== 'open' ? ' ' + st : ''}${open && !selectMode ? ' open' : ''}">
     <div class="top"><div class="lead">${ck}<div class="badges">${b.join('')}</div></div><time>${fmtTime(m.createdAt)}</time></div>
     <div class="text">${esc(m.text)}</div>${sub}
     <div class="detail">
       <div class="raw"><b>원문</b> ${esc(m.raw)}</div>
       ${m.history && m.history.length ? `<div class="hist"><b>변경 기록</b>${m.history.slice().reverse().map(h =>
-        `<div>${fmtTime(h.at)} · ${esc(h.text)}${h.done ? ' (완료)' : ''}</div>`).join('')}</div>` : ''}
+        `<div>${fmtTime(h.at)} · ${esc(h.text)}${h.state && h.state !== 'open' ? ` (${ST[h.state]})` : h.done ? ' (완료)' : ''}</div>`).join('')}</div>` : ''}
       ${m.error ? `<div class="err">${esc(m.error)}</div>` : ''}
       <div class="actions">
-        <button data-act="done">${m.done ? '완료 취소' : '완료'}</button>
+        ${['open', 'done', 'hold'].filter(x => x !== st).map(x => `<button data-act="st-${x}">${stRo(x)}</button>`).join('')}
         <button data-act="cat">카테고리</button>
         <button data-act="edit">원문 수정</button>
         <button data-act="redo">다시 정리</button>
@@ -605,7 +627,11 @@ function render() {
   sel.value = cats.includes(cur) ? cur : '';
 
   // 칩
-  const visible = memos.filter(m => !(state.hideDone && m.done));
+  const stCount = { all: memos.length, open: 0, done: 0, hold: 0 };
+  memos.forEach(m => stCount[stOf(m)]++);
+  $('#stTabs').innerHTML = [['open', '진행'], ['done', '완료'], ['hold', '보류'], ['all', '모두']].map(([k, l]) =>
+    `<button data-st="${k}" class="${state.st === k ? 'on' : ''}">${l}<small>${stCount[k]}</small></button>`).join('');
+  const visible = memos.filter(m => state.st === 'all' || stOf(m) === state.st);
   const counts = {}; visible.forEach(m => counts[m.category] = (counts[m.category] || 0) + 1);
   const chipCats = ['전체', ...cats.filter(c => counts[c])];
   if (!chipCats.includes(state.filter)) state.filter = '전체';
@@ -618,7 +644,6 @@ function render() {
   state.visibleIds = list.map(m => m.id);
   $('#list').innerHTML = list.length ? list.map(m => memoHTML(m, openIds.has(m.id))).join('')
     : `<div class="empty">${memos.length ? '이 조건에 맞는 메모가 없어요' : '아직 메모가 없어요.<br>떠오르는 게 있으면 마이크를 눌러 말해보세요.'}</div>`;
-  $('#hideDone').checked = state.hideDone;
   $('#netBadge').classList.toggle('hidden', navigator.onLine);
 
   if (lastResultIds) renderResults(lastResultIds, false);
@@ -705,6 +730,7 @@ function currentIds() {
 }
 function updateSelBar() {
   $('#selBar').classList.toggle('hidden', !selectMode);
+  document.body.classList.toggle('selecting', selectMode);
   $('#selCount').textContent = `${selected.size}개 선택`;
   const ids = currentIds();
   $('#selAll').textContent = ids.length && ids.every(id => selected.has(id)) ? '선택 해제' : '전체 선택';
@@ -772,7 +798,7 @@ function bindGestures(box) {
 async function onMemoClick(e) {
   const w = e.target.closest('.memo-wrap'); if (!w) return;
   const m = memos.find(x => x.id === w.dataset.id); if (!m) return;
-  const act = e.target.closest('button')?.dataset.act;
+  const act = e.target.closest('button, .b.st')?.dataset.act;
   if (act === 'swdel') { swOpen = null; deleteMemos([m.id]); return; }
   if (G.skipClick) { G.skipClick = false; return; } // 밀기·꾹 누르기를 끝낼 때 생기는 클릭은 무시
   if (selectMode) {
@@ -788,7 +814,16 @@ async function onMemoClick(e) {
     w.querySelector('.memo').classList.toggle('open');
     return;
   }
-  if (act === 'done') m.done = !m.done;
+  if (act === 'cycle' || (act && act.startsWith('st-'))) {
+    const prev = stOf(m);
+    const next = act === 'cycle' ? { open: 'done', done: 'hold', hold: 'open' }[prev] : act.slice(3);
+    setSt(m, next); m.updatedAt = Date.now();
+    await DB.put(m); render();
+    toast(`${stRo(next)} 바꿨어요`, 4000, '되돌리기', async () => {
+      setSt(m, prev); m.updatedAt = Date.now(); await DB.put(m); render();
+    });
+    return;
+  }
   if (act === 'cat') {
     const c = prompt(`카테고리 이름 (예: ${categories().slice(0, 5).join(', ')})`, m.category);
     if (c === null || !str(c)) return;
@@ -865,7 +900,7 @@ function renderResults(ids, setLast) {
 function searchPrompt(q) {
   const lines = memos.slice(0, 500).map(m => {
     const meta = [new Date(m.createdAt).toISOString().slice(0, 10), m.category, m.type,
-      m.due ? `기한 ${m.due}` : '', m.done ? '완료' : '', m.source === 'notion' ? '노션' : ''].filter(Boolean).join(' | ');
+      m.due ? `기한 ${m.due}` : '', `상태 ${ST[stOf(m)]}`, m.source === 'notion' ? '노션' : ''].filter(Boolean).join(' | ');
     const raw = m.raw !== m.text ? ` (원문: ${m.raw.slice(0, 200)})` : '';
     return `[${m.id}] ${meta} | ${m.text.slice(0, 200)}${raw}`;
   });
@@ -884,7 +919,7 @@ function searchPrompt(q) {
 - 바꿀 메모를 찾아 edits에 넣는다. 어떤 메모인지 애매하면 바꾸지 말고 answer에 어떤 메모인지 되묻는다.
 - 각 edit에는 id와 note(무엇을 바꾸는지 짧게)를 넣고, 바뀌는 항목만 넣는다:
   - text: 새 한 줄 정리. 날짜나 상태가 바뀌면 이전 값을 괄호로 남긴다. 예: 기존 "유모차 구매 필요 - 기간: 12월 20일"을 12월 1일에 샀다고 하면 → "유모차 구매 완료 - 12월 1일 (기존 기한: 12월 20일)"
-  - done: 완료면 true, 완료 취소면 false
+  - state: 상태를 바꿀 때만 "진행", "완료", "보류" 중 하나 (완료 취소는 "진행")
   - due: 기한이 바뀌면 새 날짜 YYYY-MM-DD, 기한을 없애면 null
   - dueText: due를 바꿀 때 기한 표현
   - category: 카테고리를 바꿀 때만
@@ -892,7 +927,7 @@ function searchPrompt(q) {
 - answer에는 무엇을 어떻게 바꿀지 한 문장으로 적는다. ids에는 바꿀 메모 id를 넣는다.
 - 목록에 없는 내용을 지어내지 않는다.
 
-JSON 하나만 출력: {"answer":"","ids":[],"edits":[{"id":"","note":"","text":"","done":true}]}
+JSON 하나만 출력: {"answer":"","ids":[],"edits":[{"id":"","note":"","text":"","state":"완료"}]}
 바꿀 게 없으면 edits는 [].
 
 메모 목록:
@@ -924,7 +959,9 @@ function cleanEdit(e) {
   const c = { id: m.id, note: str(e.note) };
   if (e.delete === true) { c.delete = true; return c; }
   if (str(e.text) && str(e.text) !== m.text) c.text = str(e.text);
-  if (typeof e.done === 'boolean' && e.done !== !!m.done) c.done = e.done;
+  const stKey = { '진행': 'open', '완료': 'done', '보류': 'hold', open: 'open', done: 'done', hold: 'hold' }[str(e.state)]
+    || (typeof e.done === 'boolean' ? (e.done ? 'done' : 'open') : null);
+  if (stKey && stKey !== stOf(m)) c.state = stKey;
   if ('due' in e && (e.due === null || isYmd(e.due)) && e.due !== m.due) { c.due = e.due; c.dueText = str(e.dueText) || null; }
   if (str(e.category) && str(e.category) !== m.category) c.category = str(e.category);
   return Object.keys(c).length > 2 ? c : null;
@@ -937,8 +974,7 @@ function showEdits(raw) {
     const m = memos.find(x => x.id === c.id);
     const chg = [];
     if (c.delete) chg.push('휴지통으로 이동');
-    if (c.done === true) chg.push('완료로 표시');
-    if (c.done === false) chg.push('완료 취소');
+    if (c.state) chg.push(`상태 ${ST[stOf(m)]} → ${ST[c.state]}`);
     if ('due' in c) chg.push(c.due ? `기한 ${m.due || '없음'} → ${c.due}` : '기한 없앰');
     if (c.category) chg.push(`카테고리 ${m.category} → ${c.category}`);
     return `<div class="edit-item">
@@ -957,11 +993,11 @@ async function applyEdits() {
   for (const c of list) {
     const m = memos.find(x => x.id === c.id); if (!m) continue;
     if (c.delete) { dels.push(m.id); continue; }
-    const snap = { text: m.text, done: !!m.done, due: m.due, dueText: m.dueText, category: m.category };
+    const snap = { text: m.text, done: !!m.done, state: stOf(m), due: m.due, dueText: m.dueText, category: m.category };
     snaps.push({ m, snap, history: (m.history || []).slice() });
     m.history = (m.history || []).concat([{ at: Date.now(), ...snap }]).slice(-20);
     if ('text' in c) m.text = c.text;
-    if ('done' in c) m.done = c.done;
+    if (c.state) setSt(m, c.state);
     if ('due' in c) { m.due = c.due; m.dueText = c.dueText; }
     if (c.category) { m.category = c.category; m.catLocked = true; addCategory(c.category); }
     m.updatedAt = Date.now();
@@ -1026,9 +1062,10 @@ function rowsToMemos(rows, category) {
     const dueRaw = dueIdx >= 0 ? str(r[dueIdx]) : '';
     const st = statusIdx >= 0 ? str(r[statusIdx]) : '';
     const done = /완료|구매함|구입함|샀|done|^(o|y|yes|true|✓|✔|☑)$/i.test(st) && !/미완료|미구매|안\s?함|not|^no$/i.test(st);
+    const hold = !done && /보류|대기|hold|on ?hold|연기/i.test(st);
     const raw = [title, ...extras].join(' · ');
     return { id: uid(), createdAt: now - i, updatedAt: now, raw, text: raw, title, category, catLocked: true,
-      type: '할 일', due: parseDate(dueRaw), dueText: dueRaw || null, done, source: 'notion', importKey: category,
+      type: '할 일', due: parseDate(dueRaw), dueText: dueRaw || null, done, state: done ? 'done' : hold ? 'hold' : 'open', source: 'notion', importKey: category,
       status: 'organized', error: null };
   }).filter(m => m.raw);
 }
@@ -1185,7 +1222,7 @@ $('#catSelect').addEventListener('change', e => {
   if (c && str(c)) { addCategory(c); render(); $('#catSelect').value = str(c); } else e.target.value = '';
 });
 $('#chips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) { state.filter = c.dataset.cat; render(); } });
-$('#hideDone').addEventListener('change', e => { state.hideDone = e.target.checked; localStorage.setItem('hide_done', e.target.checked ? '1' : '0'); render(); });
+$('#stTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { state.st = b.dataset.st; render(); } });
 $('#list').addEventListener('click', onMemoClick);
 $('#results').addEventListener('click', onMemoClick);
 bindGestures($('#list'));
@@ -1197,6 +1234,19 @@ $('#selAll').addEventListener('click', () => {
   if (ids.length && ids.every(id => selected.has(id))) ids.forEach(id => selected.delete(id));
   else ids.forEach(id => selected.add(id));
   render();
+});
+$('#selBar').addEventListener('click', async e => {
+  const st = e.target.closest('button')?.dataset.st; if (!st) return;
+  if (!selected.size) { toast('바꿀 메모를 골라주세요'); return; }
+  const list = memos.filter(m => selected.has(m.id));
+  const prev = list.map(m => [m, stOf(m)]);
+  list.forEach(m => { setSt(m, st); m.updatedAt = Date.now(); });
+  await DB.putMany(list);
+  exitSelect();
+  toast(`${list.length}개를 ${stRo(st)} 바꿨어요`, 5000, '되돌리기', async () => {
+    prev.forEach(([m, p]) => { setSt(m, p); m.updatedAt = Date.now(); });
+    await DB.putMany(list); render();
+  });
 });
 $('#selDel').addEventListener('click', async () => {
   if (!selected.size) { toast('삭제할 메모를 골라주세요'); return; }
@@ -1248,7 +1298,12 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) proc
   renderModelStatus();
   $('#keyInput').placeholder = S.key ? 'API 키 저장됨 (바꾸려면 새로 입력)' : 'API 키';
   $('#autoSave').checked = S.autoSave;
-  try { const all = await DB.all(); memos = all.filter(m => !m.deletedAt); trash = all.filter(m => m.deletedAt); }
+  try {
+    const all = await DB.all();
+    const mig = all.filter(m => !m.state); mig.forEach(m => setSt(m, m.done ? 'done' : 'open'));
+    if (mig.length) await DB.putMany(mig); // 예전 메모에 상태 붙이기 (완료 → 완료, 나머지 → 진행)
+    memos = all.filter(m => !m.deletedAt); trash = all.filter(m => m.deletedAt);
+  }
   catch (e) { toast('저장소를 열지 못했어요: ' + e.message, 4000); }
   try { await purgeExpired(); } catch {}
   sortMemos();
