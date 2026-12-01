@@ -1,0 +1,21 @@
+{
+  "name": "AI 메모",
+  "short_name": "메모",
+  "description": "떠오른 걸 말하면 정리해서 적어두고, 말로 찾아주는 메모 앱",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f4ef",
+  "theme_color": "#1f6f5c",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "음성 메모", "short_name": "음성 메모", "url": "./?voice=1", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "메모 찾기", "short_name": "찾기", "url": "./?view=search", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ]
+}

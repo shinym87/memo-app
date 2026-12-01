@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6f5c">
+<title>AI 메모</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #f6f4ef; --card: #ffffff; --ink: #1d2320; --muted: #6b726e; --line: #e4e0d6;
+    --accent: #1f6f5c; --accent-ink: #ffffff; --accent-soft: #e2efe9;
+    --warn: #b4531f; --warn-soft: #fbe9dd; --danger: #b42828; --notion: #3b4a8c; --notion-soft: #e6e9f6;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141816; --card: #1d2320; --ink: #e8ece9; --muted: #9aa39e; --line: #2d3531;
+      --accent: #3fa58b; --accent-ink: #0e1311; --accent-soft: #1f3a32;
+      --warn: #f0a06e; --warn-soft: #3a2a1f; --danger: #f07272; --notion: #a9b6f0; --notion-soft: #262c47;
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.5 -apple-system, "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg);
+    padding: calc(env(safe-area-inset-top) + 12px) 16px 8px; display: flex; align-items: center; justify-content: space-between; }
+  header h1 { font-size: 20px; margin: 0; letter-spacing: -0.3px; }
+  #netBadge { font-size: 12px; color: var(--warn); background: var(--warn-soft); padding: 2px 8px; border-radius: 99px; }
+  main { padding: 0 16px calc(84px + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto; }
+  .view { display: none; } .view.active { display: block; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin-bottom: 12px; }
+  textarea, input[type=text], input[type=search], input[type=password], select {
+    width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; outline: none; }
+  textarea:focus, input:focus, select:focus { border-color: var(--accent); }
+  textarea { min-height: 84px; resize: vertical; }
+  .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .row > select, .row > input { flex: 1; min-width: 0; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    border-radius: 10px; padding: 9px 14px; cursor: pointer; }
+  button:active { transform: scale(0.98); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.wide { width: 100%; margin-top: 8px; }
+  button.danger { color: var(--danger); }
+  .mic { width: 52px; height: 52px; border-radius: 50%; padding: 0; display: grid; place-items: center;
+    background: var(--accent-soft); border-color: transparent; flex: none; }
+  .mic svg { width: 24px; height: 24px; fill: var(--accent); }
+  .mic.on { background: var(--danger); animation: pulse 1.2s infinite; }
+  .mic.on svg { fill: #fff; }
+  .mic.small { width: 44px; height: 44px; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(180, 40, 40, 0.18); } }
+  .hint { font-size: 13px; color: var(--muted); margin-top: 6px; min-height: 1em; }
+  .chips { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 8px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { white-space: nowrap; padding: 6px 12px; border-radius: 99px; font-size: 14px; }
+  .chip.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .chip small { opacity: 0.6; margin-left: 3px; }
+  .listbar { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); margin: 2px 2px 8px; }
+  .listbar label { display: flex; gap: 6px; align-items: center; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  .memo { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin-bottom: 8px; }
+  .memo .top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+  .badges { display: flex; flex-wrap: wrap; gap: 4px; }
+  .b { font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+  .b.cat { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 600; }
+  .b.due { background: var(--warn-soft); color: var(--warn); border-color: transparent; font-weight: 600; }
+  .b.due.over { background: var(--danger); color: #fff; }
+  .b.notion { background: var(--notion-soft); color: var(--notion); border-color: transparent; }
+  .b.pending { border-style: dashed; }
+  .memo time { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .memo .text { margin-top: 6px; font-size: 16px; word-break: break-word; }
+  .memo .sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .memo.done .text { text-decoration: line-through; color: var(--muted); }
+  .memo .detail { display: none; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 14px; }
+  .memo.open .detail { display: block; }
+  .memo .raw { color: var(--muted); white-space: pre-wrap; word-break: break-word; }
+  .memo .err { color: var(--danger); margin-top: 4px; font-size: 13px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .actions button { padding: 6px 10px; font-size: 14px; }
+  .empty { text-align: center; color: var(--muted); padding: 32px 0; font-size: 14px; }
+  .answer { background: var(--accent-soft); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 12px; white-space: pre-wrap; }
+  .hidden { display: none !important; }
+  .section-title { font-size: 13px; color: var(--muted); margin: 16px 2px 6px; font-weight: 600; }
+  .card h2 { font-size: 16px; margin: 0 0 4px; }
+  .card p { margin: 0 0 8px; font-size: 14px; color: var(--muted); }
+  .card label.check { display: flex; gap: 8px; align-items: center; font-size: 14px; margin-top: 8px; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  nav.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; background: var(--card);
+    border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+  nav.tabs button { flex: 1; border: 0; border-radius: 0; background: none; padding: 10px 0 12px; font-size: 13px; color: var(--muted); display: grid; justify-items: center; gap: 2px; }
+  nav.tabs button svg { width: 22px; height: 22px; fill: currentColor; }
+  nav.tabs button.on { color: var(--accent); font-weight: 600; }
+  #toast { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px);
+    background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 99px; font-size: 14px; opacity: 0;
+    transition: 0.2s; pointer-events: none; max-width: 90vw; text-align: center; z-index: 10; }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: s 0.8s linear infinite; vertical-align: -1px; }
+  @keyframes s { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">AI 메모</h1>
+  <span id="netBadge" class="hidden">오프라인 · 원문만 저장</span>
+</header>
+
+<main>
+  <!-- 메모 -->
+  <section id="view-memo" class="view active">
+    <div class="card">
+      <textarea id="input" placeholder="떠오른 걸 말하거나 적어두세요&#10;예: 디럭스 유모차 12월 둘째주 내에 사야돼"></textarea>
+      <div class="row">
+        <button id="micBtn" class="mic" aria-label="음성으로 메모"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
+        <select id="catSelect" aria-label="카테고리"></select>
+        <button id="saveBtn" class="primary">저장</button>
+      </div>
+      <div id="micHint" class="hint"></div>
+    </div>
+    <div id="chips" class="chips"></div>
+    <div class="listbar">
+      <span id="countText"></span>
+      <label><input type="checkbox" id="hideDone"> 완료 숨기기</label>
+    </div>
+    <ul id="list"></ul>
+  </section>
+
+  <!-- 찾기 -->
+  <section id="view-search" class="view">
+    <div class="card">
+      <div class="row" style="margin-top:0">
+        <input id="q" type="search" placeholder="예: 유모차 언제까지 사야 돼?" enterkeyhint="search">
+        <button id="qMic" class="mic small" aria-label="음성으로 찾기"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
+      </div>
+      <button id="askBtn" class="primary wide">AI에게 묻기</button>
+      <div class="hint">입력하면 단어가 겹치는 메모가 바로 보이고, "AI에게 묻기"는 뜻으로 찾아 답해줘요.</div>
+    </div>
+    <div id="answer" class="answer hidden"></div>
+    <ul id="results"></ul>
+  </section>
+
+  <!-- 설정 -->
+  <section id="view-settings" class="view">
+    <div class="section-title">AI 연결 (Gemini)</div>
+    <div class="card">
+      <p>Google AI Studio에서 발급한 API 키를 넣으세요. 키는 이 폰에만 저장돼요.</p>
+      <input id="keyInput" type="password" placeholder="API 키" autocomplete="off">
+      <div class="row">
+        <input id="modelInput" type="text" list="modelList" placeholder="모델 이름" autocomplete="off">
+        <datalist id="modelList"></datalist>
+      </div>
+      <div class="btns">
+        <button id="saveKeyBtn" class="primary">저장</button>
+        <button id="testBtn">연결 테스트</button>
+      </div>
+      <div id="testHint" class="hint"></div>
+      <label class="check"><input type="checkbox" id="autoSave"> 음성 입력이 끝나면 바로 저장</label>
+    </div>
+
+    <div class="section-title">노션에서 가져오기</div>
+    <div class="card">
+      <p>노션 표에서 ··· → 내보내기 → CSV로 받은 파일을 고르세요. 엑셀 파일은 "CSV UTF-8"로 저장하면 돼요. 같은 카테고리로 다시 가져오면 이전에 가져온 것을 새 내용으로 바꿔요(앱에서 직접 쓴 메모는 그대로).</p>
+      <input id="csvCat" type="text" value="출산준비" placeholder="카테고리 이름">
+      <label class="check"><input type="checkbox" id="csvAI" checked> AI로 한 줄씩 다듬기</label>
+      <div class="btns">
+        <button id="csvBtn" class="primary">CSV 파일 고르기</button>
+        <input id="csvFile" type="file" accept=".csv,text/csv" class="hidden">
+      </div>
+      <div id="csvHint" class="hint"></div>
+    </div>
+
+    <div class="section-title">백업</div>
+    <div class="card">
+      <p>메모는 이 폰 안에만 저장돼요. 폰을 바꾸거나 잃어버릴 때를 대비해 가끔 백업해 두세요.</p>
+      <div class="btns">
+        <button id="shareBackupBtn" class="primary">공유로 백업 (구글 드라이브 등)</button>
+        <button id="exportBtn">파일로 내보내기</button>
+        <button id="importBtn">백업 불러오기</button>
+        <input id="importFile" type="file" accept=".json,application/json" class="hidden">
+      </div>
+      <div id="backupHint" class="hint"></div>
+    </div>
+
+    <div class="section-title">카테고리</div>
+    <div class="card">
+      <p>기본 카테고리 목록이에요. 메모에서 새 카테고리를 말하면 자동으로 늘어나요.</p>
+      <div id="catManage" class="badges"></div>
+      <div class="btns"><button id="addCatBtn">카테고리 추가</button></div>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button data-view="memo" class="on"><svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>메모</button>
+  <button data-view="search"><svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>찾기</button>
+  <button data-view="settings"><svg viewBox="0 0 24 24"><path d="M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54A.5.5 0 0 0 13.9 2.5h-3.84a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.67 8.98a.5.5 0 0 0 .12.64l2.03 1.58a7.07 7.07 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.61.22l2.39-.96c.49.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .44-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>설정</button>
+</nav>
+<div id="toast"></div>
+
+<script>
+'use strict';
+const DEFAULT_MODEL = 'gemini-3.8-flash';
+const DEFAULT_CATS = ['육아', '업무', '아이디어', '생활'];
+const TYPES = ['할 일', '아이디어', '정보', '생각'];
+const WD = '일월화수목금토';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const str = v => (typeof v === 'string' ? v.trim() : '');
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const isYmd = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const todayInfo = () => { const d = new Date(); return `${ymd(d)} (${WD[d.getDay()]}요일)`; };
+
+function toast(msg, ms = 2400) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+// ---------- 저장소 (IndexedDB) ----------
+const DB = (() => {
+  let dbp;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('memo-app', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('memos', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const run = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('memos', mode);
+      const out = fn(t.objectStore('memos'));
+      t.oncomplete = () => res(out && 'result' in out ? out.result : undefined);
+      t.onerror = () => rej(t.error);
+    });
+  };
+  return {
+    all: () => run('readonly', s => s.getAll()),
+    put: m => run('readwrite', s => { s.put(m); }),
+    putMany: ms => run('readwrite', s => { ms.forEach(m => s.put(m)); }),
+    delMany: ids => run('readwrite', s => { ids.forEach(id => s.delete(id)); }),
+  };
+})();
+
+// ---------- 설정 ----------
+const S = {
+  get key() { return localStorage.getItem('gemini_key') || ''; },
+  set key(v) { localStorage.setItem('gemini_key', v); },
+  get model() { return (localStorage.getItem('gemini_model') || DEFAULT_MODEL).replace(/^models\//, ''); },
+  set model(v) { localStorage.setItem('gemini_model', v); },
+  get autoSave() { return localStorage.getItem('auto_save') === '1'; },
+  set autoSave(v) { localStorage.setItem('auto_save', v ? '1' : '0'); },
+};
+
+let memos = [];
+const state = { filter: '전체', hideDone: localStorage.getItem('hide_done') === '1' };
+
+function savedCats() {
+  try { const c = JSON.parse(localStorage.getItem('categories')); if (Array.isArray(c)) return c; } catch {}
+  return DEFAULT_CATS.slice();
+}
+function categories() {
+  const set = new Set(savedCats());
+  memos.forEach(m => m.category && set.add(m.category));
+  return [...set];
+}
+function addCategory(c) {
+  c = str(c); if (!c || c === '미분류') return;
+  const cats = savedCats();
+  if (!cats.includes(c)) { cats.push(c); localStorage.setItem('categories', JSON.stringify(cats)); }
+}
+const sortMemos = () => memos.sort((a, b) => b.createdAt - a.createdAt);
+
+// ---------- Gemini ----------
+async function gemini(prompt) {
+  if (!S.key) throw new Error('NO_KEY');
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(S.model)}:generateContent`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.key },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: 'application/json' },
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error?.message || `AI 요청 실패 (HTTP ${res.status})`);
+  const parts = data.candidates?.[0]?.content?.parts || [];
+  const text = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
+  return parseJSON(text);
+}
+function parseJSON(t) {
+  try { return JSON.parse(t); } catch {}
+  const m = String(t).match(/[\[{][\s\S]*[\]}]/);
+  if (m) { try { return JSON.parse(m[0]); } catch {} }
+  throw new Error('AI 응답을 읽지 못했어요');
+}
+
+function organizePrompt(raw, lockedCat) {
+  const catRule = lockedCat
+    ? `카테고리는 반드시 "${lockedCat}"로 한다.`
+    : `카테고리는 기존 카테고리 중 맞는 것을 고르고, 맞는 게 없으면 짧은 새 이름(2~5자)을 만든다. 메모 안에 "이건 OO 카테고리야" 같은 지정이 있으면 그 카테고리를 쓰고, 그 지정 문장은 정리본에서 뺀다.`;
+  return `너는 개인 메모 앱의 정리 도우미다. 사용자가 생활 중에 급하게 말하거나 적은 메모를 짧고 명확하게 정리한다.
+오늘: ${todayInfo()}
+기존 카테고리: ${categories().join(', ')}
+${catRule}
+
+규칙:
+- 원문에 없는 내용은 지어내지 않는다. 음성 인식 오타는 문맥상 명백할 때만 고친다.
+- text: 한 줄 정리. 할 일이면 "디럭스 유모차 구매 필요 - 기간: 12월 둘째 주 이내"처럼 쓴다. 기한이 없으면 기간 부분은 쓰지 않는다.
+- title: 15자 이내 짧은 제목.
+- type: "할 일", "아이디어", "정보", "생각" 중 하나.
+- due: 기한이 있으면 그 기간의 마지막 날을 YYYY-MM-DD로 쓴다 (예: "12월 둘째 주 내" → 그 주 일요일, "이번 주까지" → 이번 주 일요일). 연도가 없으면 오늘 이후 가장 가까운 날짜. 기한이 없으면 null.
+- dueText: 원문의 기한 표현 그대로. 없으면 null.
+
+JSON 하나만 출력: {"title":"","text":"","category":"","type":"","due":null,"dueText":null}
+
+메모 원문:
+"""${raw}"""`;
+}
+
+async function organize(m) {
+  const r = await gemini(organizePrompt(m.raw, m.catLocked ? m.category : ''));
+  m.title = str(r.title);
+  m.text = str(r.text) || m.raw;
+  if (!m.catLocked) m.category = str(r.category) || '미분류';
+  m.type = TYPES.includes(r.type) ? r.type : '생각';
+  m.due = isYmd(r.due) ? r.due : null;
+  m.dueText = str(r.dueText) || null;
+  m.status = 'organized';
+  m.error = null;
+  m.updatedAt = Date.now();
+  addCategory(m.category);
+  await DB.put(m);
+}
+
+let processing = false;
+async function processPending() {
+  if (processing || !S.key || !navigator.onLine) return;
+  processing = true;
+  try {
+    for (const m of memos.filter(x => x.status === 'pending')) {
+      try { await organize(m); }
+      catch (e) {
+        m.error = e.message === 'NO_KEY' ? null : e.message;
+        await DB.put(m);
+        break; // 네트워크·키 문제일 수 있으니 다음 기회에 다시 시도
+      } finally { render(); }
+    }
+  } finally { processing = false; }
+}
+
+// ---------- 메모 저장 ----------
+async function saveMemo() {
+  const raw = $('#input').value.trim();
+  if (!raw) { toast('내용을 말하거나 적어주세요'); return; }
+  const sel = $('#catSelect').value;
+  const now = Date.now();
+  const m = { id: uid(), createdAt: now, updatedAt: now, raw, text: raw, title: '', category: sel || '미분류',
+    catLocked: !!sel, type: '생각', due: null, dueText: null, done: false, source: 'app', status: 'pending', error: null };
+  memos.unshift(m);
+  await DB.put(m);
+  $('#input').value = '';
+  $('#catSelect').value = '';
+  render();
+  if (!S.key) toast('저장했어요 · 설정에서 AI 키를 넣으면 정리돼요', 3200);
+  else if (!navigator.onLine) toast('저장했어요 · 인터넷이 연결되면 정리할게요', 3200);
+  else toast('저장했어요 · 정리 중…');
+  processPending();
+}
+
+// ---------- 화면 그리기 ----------
+function dday(due) {
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const n = Math.round((new Date(due + 'T00:00:00') - t) / 86400000);
+  return { label: n === 0 ? '오늘까지' : n > 0 ? `D-${n}` : `${-n}일 지남`, over: n < 0 };
+}
+function fmtTime(ts) {
+  const d = new Date(ts), now = new Date();
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (ymd(d) === ymd(now)) return `오늘 ${time}`;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (ymd(d) === ymd(y)) return `어제 ${time}`;
+  return d.getFullYear() === now.getFullYear() ? `${d.getMonth() + 1}/${d.getDate()}` : ymd(d);
+}
+function memoHTML(m, open) {
+  const b = [`<span class="b cat">${esc(m.category)}</span>`];
+  if (m.status !== 'pending' && m.type) b.push(`<span class="b">${esc(m.type)}</span>`);
+  if (m.due && !m.done) { const d = dday(m.due); b.push(`<span class="b due${d.over ? ' over' : ''}">${d.label}</span>`); }
+  if (m.done) b.push('<span class="b">완료</span>');
+  if (m.source === 'notion') b.push('<span class="b notion">노션</span>');
+  if (m.status === 'pending') {
+    const busy = S.key && navigator.onLine && !m.error;
+    b.push(`<span class="b pending">${busy ? '<span class="spin"></span> 정리 중' : '정리 대기'}</span>`);
+  }
+  const sub = m.due || m.dueText ? `<div class="sub">기한: ${esc(m.dueText || '')}${m.due ? ` (${m.due})` : ''}</div>` : '';
+  return `<li class="memo${m.done ? ' done' : ''}${open ? ' open' : ''}" data-id="${m.id}">
+    <div class="top"><div class="badges">${b.join('')}</div><time>${fmtTime(m.createdAt)}</time></div>
+    <div class="text">${esc(m.text)}</div>${sub}
+    <div class="detail">
+      <div class="raw"><b>원문</b> ${esc(m.raw)}</div>
+      ${m.error ? `<div class="err">정리 실패: ${esc(m.error)}</div>` : ''}
+      <div class="actions">
+        <button data-act="done">${m.done ? '완료 취소' : '완료'}</button>
+        <button data-act="cat">카테고리</button>
+        <button data-act="edit">원문 수정</button>
+        <button data-act="redo">다시 정리</button>
+        <button data-act="del" class="danger">삭제</button>
+      </div>
+    </div></li>`;
+}
+const openIds = new Set();
+
+function render() {
+  // 카테고리 선택
+  const sel = $('#catSelect'), cur = sel.value, cats = categories();
+  sel.innerHTML = `<option value="">카테고리: 자동</option>` + cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('') + `<option value="__new">+ 새 카테고리</option>`;
+  sel.value = cats.includes(cur) ? cur : '';
+
+  // 칩
+  const visible = memos.filter(m => !(state.hideDone && m.done));
+  const counts = {}; visible.forEach(m => counts[m.category] = (counts[m.category] || 0) + 1);
+  const chipCats = ['전체', ...cats.filter(c => counts[c])];
+  if (!chipCats.includes(state.filter)) state.filter = '전체';
+  $('#chips').innerHTML = chipCats.map(c =>
+    `<button class="chip${state.filter === c ? ' on' : ''}" data-cat="${esc(c)}">${esc(c)}<small>${c === '전체' ? visible.length : counts[c]}</small></button>`).join('');
+
+  // 목록
+  const list = visible.filter(m => state.filter === '전체' || m.category === state.filter);
+  $('#countText').textContent = `${list.length}개`;
+  $('#list').innerHTML = list.length ? list.map(m => memoHTML(m, openIds.has(m.id))).join('')
+    : `<div class="empty">${memos.length ? '이 조건에 맞는 메모가 없어요' : '아직 메모가 없어요.<br>떠오르는 게 있으면 마이크를 눌러 말해보세요.'}</div>`;
+  $('#hideDone').checked = state.hideDone;
+  $('#netBadge').classList.toggle('hidden', navigator.onLine);
+
+  if (lastResultIds) renderResults(lastResultIds, false);
+  renderCatManage();
+}
+
+function renderCatManage() {
+  $('#catManage').innerHTML = savedCats().map(c => `<span class="b cat">${esc(c)}</span>`).join('');
+}
+
+// ---------- 메모 동작 ----------
+async function onMemoClick(e) {
+  const li = e.target.closest('.memo'); if (!li) return;
+  const m = memos.find(x => x.id === li.dataset.id); if (!m) return;
+  const act = e.target.closest('button')?.dataset.act;
+  if (!act) {
+    openIds.has(m.id) ? openIds.delete(m.id) : openIds.add(m.id);
+    li.classList.toggle('open');
+    return;
+  }
+  if (act === 'done') m.done = !m.done;
+  if (act === 'cat') {
+    const c = prompt(`카테고리 이름 (예: ${categories().slice(0, 5).join(', ')})`, m.category);
+    if (c === null || !str(c)) return;
+    m.category = str(c); m.catLocked = true; addCategory(m.category);
+  }
+  if (act === 'edit') {
+    const r = prompt('원문 수정', m.raw);
+    if (r === null || !str(r) || str(r) === m.raw) return;
+    m.raw = str(r); m.text = m.raw; m.status = 'pending'; m.error = null;
+  }
+  if (act === 'redo') {
+    if (!S.key) { toast('설정에서 AI 키를 먼저 넣어주세요'); return; }
+    m.status = 'pending'; m.error = null;
+  }
+  if (act === 'del') {
+    if (!confirm('이 메모를 삭제할까요? 되돌릴 수 없어요.')) return;
+    await DB.delMany([m.id]);
+    memos = memos.filter(x => x !== m);
+    if (lastResultIds) lastResultIds = lastResultIds.filter(id => id !== m.id);
+    render(); return;
+  }
+  m.updatedAt = Date.now();
+  await DB.put(m);
+  render();
+  if (m.status === 'pending') processPending();
+}
+
+// ---------- 음성 ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+function listen(target, btn, hint, onDone) {
+  if (!SR) { toast('이 브라우저는 음성 입력을 지원하지 않아요 (크롬을 써주세요)'); return; }
+  if (rec) { rec.stop(); return; }
+  const base = target.value.trim() ? target.value.trim() + ' ' : '';
+  let heard = false;
+  rec = new SR();
+  rec.lang = 'ko-KR'; rec.interimResults = true; rec.continuous = false;
+  rec.onresult = e => {
+    let t = ''; for (const r of e.results) t += r[0].transcript;
+    target.value = base + t; heard = true;
+    if (target === $('#q')) localSearch();
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed') toast('마이크 권한을 허용해 주세요');
+    else if (e.error !== 'no-speech' && e.error !== 'aborted') toast('음성 인식 오류: ' + e.error);
+  };
+  rec.onend = () => {
+    btn.classList.remove('on'); if (hint) hint.textContent = ''; rec = null;
+    if (heard && onDone) onDone();
+  };
+  btn.classList.add('on');
+  if (hint) hint.textContent = '듣고 있어요… 말을 멈추면 끝나요';
+  try { rec.start(); } catch { btn.classList.remove('on'); rec = null; }
+}
+
+// ---------- 찾기 ----------
+let lastResultIds = null;
+function terms(q) {
+  return q.toLowerCase().replace(/[?!.,~]/g, ' ').split(/\s+/).filter(Boolean)
+    .map(t => t.replace(/(은|는|이|가|을|를|에|에서|으로|로|랑|하고|까지|부터|도|만|야|돼|지)$/, '') || t)
+    .filter(t => t.length >= 1);
+}
+function localSearch() {
+  const q = $('#q').value.trim();
+  $('#answer').classList.add('hidden');
+  if (!q) { lastResultIds = null; $('#results').innerHTML = ''; return; }
+  const ts = terms(q);
+  const scored = memos.map(m => {
+    const hay = `${m.text} ${m.raw} ${m.category} ${m.title || ''}`.toLowerCase();
+    return { m, s: ts.reduce((n, t) => n + (hay.includes(t) ? 1 : 0), 0) };
+  }).filter(x => x.s > 0).sort((a, b) => b.s - a.s || b.m.createdAt - a.m.createdAt);
+  renderResults(scored.slice(0, 30).map(x => x.m.id), true);
+}
+function renderResults(ids, setLast) {
+  if (setLast) lastResultIds = ids;
+  const items = ids.map(id => memos.find(m => m.id === id)).filter(Boolean);
+  $('#results').innerHTML = items.length ? items.map(m => memoHTML(m, openIds.has(m.id))).join('')
+    : ($('#q').value.trim() ? '<div class="empty">단어가 겹치는 메모가 없어요. "AI에게 묻기"를 눌러보세요.</div>' : '');
+}
+function searchPrompt(q) {
+  const lines = memos.slice(0, 500).map(m => {
+    const meta = [new Date(m.createdAt).toISOString().slice(0, 10), m.category, m.type,
+      m.due ? `기한 ${m.due}` : '', m.done ? '완료' : '', m.source === 'notion' ? '노션' : ''].filter(Boolean).join(' | ');
+    const raw = m.raw !== m.text ? ` (원문: ${m.raw.slice(0, 200)})` : '';
+    return `[${m.id}] ${meta} | ${m.text.slice(0, 200)}${raw}`;
+  });
+  return `너는 사용자의 개인 메모를 찾아주는 도우미다. 아래 메모 목록만 근거로 질문에 답한다.
+오늘: ${todayInfo()}
+질문: "${q}"
+
+규칙:
+- 관련 메모가 있으면 answer에 한두 문장으로 답한다. 기한이나 작성일이 있으면 함께 말한다 (예: "12월 둘째 주(12/13)까지 디럭스 유모차를 사야 한다고 11/28에 메모했어요.").
+- ids에는 관련 메모의 id를 관련도 순으로 최대 10개 넣는다.
+- 관련 메모가 없으면 answer는 "관련 메모를 찾지 못했어요.", ids는 [].
+- 목록에 없는 내용을 지어내지 않는다.
+
+JSON 하나만 출력: {"answer":"","ids":[]}
+
+메모 목록:
+${lines.join('\n')}`;
+}
+async function askAI() {
+  const q = $('#q').value.trim();
+  if (!q) { toast('찾을 내용을 말하거나 적어주세요'); return; }
+  if (!memos.length) { toast('아직 메모가 없어요'); return; }
+  if (!S.key) { toast('설정에서 AI 키를 먼저 넣어주세요'); localSearch(); return; }
+  if (!navigator.onLine) { toast('오프라인이라 단어 검색 결과만 보여드려요'); localSearch(); return; }
+  const ans = $('#answer');
+  ans.classList.remove('hidden'); ans.innerHTML = '<span class="spin"></span> 찾는 중…';
+  try {
+    const r = await gemini(searchPrompt(q));
+    ans.textContent = str(r.answer) || '관련 메모를 찾지 못했어요.';
+    const ids = (Array.isArray(r.ids) ? r.ids : []).map(String).filter(id => memos.some(m => m.id === id));
+    renderResults(ids, true);
+  } catch (e) {
+    ans.textContent = 'AI 검색 실패: ' + (e.message === 'NO_KEY' ? 'API 키가 없어요' : e.message);
+  }
+}
+
+// ---------- 노션 CSV ----------
+async function readText(file) {
+  const buf = await file.arrayBuffer();
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+  catch { return new TextDecoder('euc-kr').decode(buf); } // 한글 엑셀에서 저장한 CSV
+}
+function parseCSV(text) {
+  text = text.replace(/^﻿/, '');
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; }
+      else f += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(f); rows.push(row); row = []; f = '';
+    } else f += c;
+  }
+  if (f !== '' || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(v => v.trim() !== ''));
+}
+function parseDate(s) {
+  s = str(s); if (!s) return null;
+  const all = [...s.matchAll(/(\d{4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/g)];
+  if (all.length) { const m = all[all.length - 1]; return `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`; }
+  const last = s.split(/→|->|~/).pop().trim();
+  const d = new Date(last);
+  if (!isNaN(d) && /\d{4}/.test(last)) return ymd(d);
+  const k = [...s.matchAll(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/g)].pop();
+  if (k) {
+    const t = new Date(); t.setHours(0, 0, 0, 0);
+    let y = t.getFullYear();
+    if (new Date(y, +k[1] - 1, +k[2]) < t) y++;
+    return `${y}-${pad(+k[1])}-${pad(+k[2])}`;
+  }
+  return null;
+}
+function rowsToMemos(rows, category) {
+  const header = rows[0].map(h => h.trim());
+  const dueIdx = header.findIndex(h => /기한|마감|날짜|언제|일정|date|due|deadline/i.test(h));
+  const statusIdx = header.findIndex(h => /상태|status|완료|구매|done|체크/i.test(h));
+  const now = Date.now();
+  return rows.slice(1).map((r, i) => {
+    const title = str(r[0]);
+    const extras = header.map((h, j) => (j > 0 && str(r[j]) ? `${h || '항목'}: ${str(r[j])}` : null)).filter(Boolean);
+    const dueRaw = dueIdx >= 0 ? str(r[dueIdx]) : '';
+    const st = statusIdx >= 0 ? str(r[statusIdx]) : '';
+    const done = /완료|구매함|구입함|샀|done|^(o|y|yes|true|✓|✔|☑)$/i.test(st) && !/미완료|미구매|안\s?함|not|^no$/i.test(st);
+    const raw = [title, ...extras].join(' · ');
+    return { id: uid(), createdAt: now - i, updatedAt: now, raw, text: raw, title, category, catLocked: true,
+      type: '할 일', due: parseDate(dueRaw), dueText: dueRaw || null, done, source: 'notion', importKey: category,
+      status: 'organized', error: null };
+  }).filter(m => m.raw);
+}
+async function aiTidy(items, onProgress) {
+  for (let i = 0; i < items.length; i += 40) {
+    const chunk = items.slice(i, i + 40);
+    onProgress && onProgress(i, items.length);
+    const r = await gemini(`표에서 가져온 목록을 한 줄씩 짧게 정리한다.
+오늘: ${todayInfo()}
+규칙:
+- text: "디럭스 유모차 구매 필요 - 기간: 12월 둘째 주 이내"처럼 한 줄. 원문에 없는 내용은 쓰지 않는다. 가격·메모 등 중요한 정보는 짧게 남긴다. 완료 여부는 text에 쓰지 않는다.
+- type: "할 일", "아이디어", "정보", "생각" 중 하나.
+- due: 원문에 날짜나 기간이 있을 때만 그 마지막 날을 YYYY-MM-DD로, 없으면 null.
+JSON 하나만 출력: {"items":[{"i":0,"text":"","type":"","due":null}]}
+
+목록:
+${chunk.map((m, k) => `${k}. ${m.raw}`).join('\n')}`);
+    for (const it of (Array.isArray(r.items) ? r.items : [])) {
+      const m = chunk[Number(it.i)]; if (!m) continue;
+      if (str(it.text)) m.text = str(it.text);
+      if (TYPES.includes(it.type)) m.type = it.type;
+      if (!m.due && isYmd(it.due)) m.due = it.due;
+    }
+  }
+}
+async function importCSV(file) {
+  const category = str($('#csvCat').value) || '출산준비';
+  const hint = $('#csvHint');
+  hint.textContent = '읽는 중…';
+  try {
+    const rows = parseCSV(await readText(file));
+    if (rows.length < 2) throw new Error('표에 내용이 없어요 (첫 줄은 열 이름이어야 해요)');
+    const items = rowsToMemos(rows, category);
+    let note = '';
+    if ($('#csvAI').checked) {
+      if (!S.key) note = ' · AI 키가 없어 원문 그대로 가져왔어요';
+      else if (!navigator.onLine) note = ' · 오프라인이라 원문 그대로 가져왔어요';
+      else {
+        try { await aiTidy(items, (i, n) => hint.innerHTML = `<span class="spin"></span> AI로 다듬는 중… (${i}/${n})`); }
+        catch (e) { note = ' · AI 정리 실패로 원문 그대로 가져왔어요: ' + e.message; }
+      }
+    }
+    const old = memos.filter(m => m.source === 'notion' && m.importKey === category).map(m => m.id);
+    await DB.delMany(old);
+    await DB.putMany(items);
+    memos = memos.filter(m => !old.includes(m.id)).concat(items);
+    sortMemos(); addCategory(category);
+    state.filter = category;
+    render();
+    hint.textContent = `${items.length}개를 "${category}"로 가져왔어요${old.length ? ` (이전 노션 항목 ${old.length}개는 교체)` : ''}${note}`;
+    toast(`${items.length}개 가져왔어요`);
+  } catch (e) {
+    hint.textContent = '가져오기 실패: ' + e.message;
+  }
+}
+
+// ---------- 백업 ----------
+function backupBlob() {
+  const data = { app: 'ai-memo', version: 1, exportedAt: new Date().toISOString(), categories: savedCats(), memos };
+  return new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+}
+const backupName = () => `메모백업-${ymd(new Date())}.json`;
+function exportBackup() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(backupBlob()); a.download = backupName(); a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  $('#backupHint').textContent = `${memos.length}개 메모를 파일로 내보냈어요 (다운로드 폴더)`;
+}
+async function shareBackup() {
+  const file = new File([backupBlob()], backupName(), { type: 'application/json' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'AI 메모 백업' }); $('#backupHint').textContent = '백업 파일을 공유했어요'; }
+    catch (e) { if (e.name !== 'AbortError') exportBackup(); }
+  } else exportBackup();
+}
+async function importBackup(file) {
+  try {
+    const data = JSON.parse(await readText(file));
+    const list = Array.isArray(data) ? data : data.memos;
+    if (!Array.isArray(list)) throw new Error('메모 백업 파일이 아니에요');
+    const byId = new Map(memos.map(m => [m.id, m]));
+    const changed = [];
+    for (const m of list) {
+      if (!m || !m.id || typeof m.raw !== 'string') continue;
+      const cur = byId.get(m.id);
+      if (!cur || (m.updatedAt || 0) > (cur.updatedAt || 0)) { byId.set(m.id, m); changed.push(m); }
+    }
+    await DB.putMany(changed);
+    memos = [...byId.values()]; sortMemos();
+    (data.categories || []).forEach(addCategory);
+    render();
+    $('#backupHint').textContent = `백업에서 ${changed.length}개를 불러왔어요`;
+  } catch (e) { $('#backupHint').textContent = '불러오기 실패: ' + e.message; }
+}
+
+// ---------- 설정 ----------
+async function testConnection() {
+  const key = str($('#keyInput').value) || S.key;
+  const hint = $('#testHint');
+  if (!key) { hint.textContent = 'API 키를 먼저 넣어주세요'; return; }
+  hint.innerHTML = '<span class="spin"></span> 확인 중…';
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
+    const names = (data.models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map(m => m.name.replace(/^models\//, ''));
+    $('#modelList').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
+    const model = str($('#modelInput').value) || S.model;
+    hint.textContent = names.includes(model)
+      ? `연결 성공 · "${model}" 사용 가능`
+      : `키는 정상이에요. 다만 "${model}" 모델이 목록에 없어요. 모델 칸을 눌러 목록에서 flash 모델을 골라주세요.`;
+  } catch (e) { hint.textContent = '연결 실패: ' + e.message; }
+}
+function saveSettings() {
+  const k = str($('#keyInput').value), m = str($('#modelInput').value);
+  if (k) S.key = k;
+  S.model = (m || DEFAULT_MODEL).replace(/^models\//, '');
+  $('#keyInput').value = ''; $('#keyInput').placeholder = S.key ? 'API 키 저장됨 (바꾸려면 새로 입력)' : 'API 키';
+  toast('저장했어요');
+  processPending();
+}
+
+// ---------- 화면 전환 ----------
+function showView(v) {
+  document.querySelectorAll('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  window.scrollTo(0, 0);
+}
+
+// ---------- 연결 ----------
+document.querySelectorAll('nav.tabs button').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+$('#saveBtn').addEventListener('click', saveMemo);
+$('#input').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saveMemo(); });
+$('#micBtn').addEventListener('click', () => listen($('#input'), $('#micBtn'), $('#micHint'), () => { if (S.autoSave) saveMemo(); }));
+$('#catSelect').addEventListener('change', e => {
+  if (e.target.value !== '__new') return;
+  const c = prompt('새 카테고리 이름');
+  if (c && str(c)) { addCategory(c); render(); $('#catSelect').value = str(c); } else e.target.value = '';
+});
+$('#chips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) { state.filter = c.dataset.cat; render(); } });
+$('#hideDone').addEventListener('change', e => { state.hideDone = e.target.checked; localStorage.setItem('hide_done', e.target.checked ? '1' : '0'); render(); });
+$('#list').addEventListener('click', onMemoClick);
+$('#results').addEventListener('click', onMemoClick);
+$('#q').addEventListener('input', localSearch);
+$('#q').addEventListener('keydown', e => { if (e.key === 'Enter') askAI(); });
+$('#askBtn').addEventListener('click', askAI);
+$('#qMic').addEventListener('click', () => listen($('#q'), $('#qMic'), null, () => { S.key && navigator.onLine ? askAI() : localSearch(); }));
+$('#saveKeyBtn').addEventListener('click', saveSettings);
+$('#testBtn').addEventListener('click', testConnection);
+$('#autoSave').addEventListener('change', e => { S.autoSave = e.target.checked; });
+$('#csvBtn').addEventListener('click', () => $('#csvFile').click());
+$('#csvFile').addEventListener('change', e => { const f = e.target.files[0]; if (f) importCSV(f); e.target.value = ''; });
+$('#exportBtn').addEventListener('click', exportBackup);
+$('#shareBackupBtn').addEventListener('click', shareBackup);
+$('#importBtn').addEventListener('click', () => $('#importFile').click());
+$('#importFile').addEventListener('change', e => { const f = e.target.files[0]; if (f) importBackup(f); e.target.value = ''; });
+$('#addCatBtn').addEventListener('click', () => { const c = prompt('추가할 카테고리 이름'); if (c && str(c)) { addCategory(c); render(); } });
+window.addEventListener('online', () => { render(); processPending(); });
+window.addEventListener('offline', render);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) processPending(); });
+
+(async function init() {
+  $('#modelInput').value = S.model;
+  $('#keyInput').placeholder = S.key ? 'API 키 저장됨 (바꾸려면 새로 입력)' : 'API 키';
+  $('#autoSave').checked = S.autoSave;
+  try { memos = await DB.all(); } catch (e) { toast('저장소를 열지 못했어요: ' + e.message, 4000); }
+  sortMemos();
+  render();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  const p = new URLSearchParams(location.search);
+  if (p.get('view') === 'search') { showView('search'); $('#q').focus(); }
+  else if (p.get('voice') === '1') { listen($('#input'), $('#micBtn'), $('#micHint'), () => { if (S.autoSave) saveMemo(); }); }
+  else $('#input').focus();
+  processPending();
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
