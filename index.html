@@ -124,6 +124,13 @@
     transition: 0.2s; pointer-events: none; max-width: 90vw; text-align: center; z-index: 10; }
   #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   #toast.show.has-act { pointer-events: auto; }
+  .edit-item { padding: 8px 0; border-bottom: 1px dashed var(--line); }
+  .edit-item:last-of-type { border-bottom: 0; }
+  .edit-item .before { color: var(--muted); text-decoration: line-through; font-size: 14px; word-break: break-word; }
+  .edit-item .after { margin-top: 4px; word-break: break-word; }
+  .edit-item .chg { font-size: 13px; color: var(--accent); margin-top: 4px; }
+  .memo .hist { margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .memo .hist div { margin-top: 2px; }
   .trash-head { display: flex; justify-content: space-between; margin-bottom: 8px; }
   .trash-item { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin-bottom: 8px; }
   .trash-item .text { color: var(--muted); word-break: break-word; }
@@ -173,10 +180,11 @@
         </div>
         <button id="qMic" class="mic small" aria-label="음성으로 찾기"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
       </div>
-      <button id="askBtn" class="primary wide">AI에게 묻기</button>
-      <div class="hint">입력하면 단어가 겹치는 메모가 바로 보이고, "AI에게 묻기"는 뜻으로 찾아 답해줘요.</div>
+      <button id="askBtn" class="primary wide">AI에게 묻기·고치기</button>
+      <div class="hint">입력하면 단어가 겹치는 메모가 바로 보여요. "AI에게 묻기"는 뜻으로 찾아 답해주고, "OO 12월 1일에 완료로 바꿔줘"처럼 말하면 메모를 고쳐줘요.</div>
     </div>
     <div id="answer" class="answer hidden"></div>
+    <div id="editBox" class="card hidden"></div>
     <ul id="results"></ul>
   </section>
 
@@ -576,6 +584,8 @@ function memoHTML(m, open) {
     <div class="text">${esc(m.text)}</div>${sub}
     <div class="detail">
       <div class="raw"><b>원문</b> ${esc(m.raw)}</div>
+      ${m.history && m.history.length ? `<div class="hist"><b>변경 기록</b>${m.history.slice().reverse().map(h =>
+        `<div>${fmtTime(h.at)} · ${esc(h.text)}${h.done ? ' (완료)' : ''}</div>`).join('')}</div>` : ''}
       ${m.error ? `<div class="err">${esc(m.error)}</div>` : ''}
       <div class="actions">
         <button data-act="done">${m.done ? '완료 취소' : '완료'}</button>
@@ -837,7 +847,7 @@ function terms(q) {
 }
 function localSearch() {
   const q = $('#q').value.trim();
-  $('#answer').classList.add('hidden');
+  $('#answer').classList.add('hidden'); hideEdits();
   if (!q) { lastResultIds = null; $('#results').innerHTML = ''; return; }
   const ts = terms(q);
   const scored = memos.map(m => {
@@ -859,21 +869,36 @@ function searchPrompt(q) {
     const raw = m.raw !== m.text ? ` (원문: ${m.raw.slice(0, 200)})` : '';
     return `[${m.id}] ${meta} | ${m.text.slice(0, 200)}${raw}`;
   });
-  return `너는 사용자의 개인 메모를 찾아주는 도우미다. 아래 메모 목록만 근거로 질문에 답한다.
+  return `너는 사용자의 개인 메모를 찾아주고 고쳐주는 도우미다. 아래 메모 목록만 근거로 한다.
 오늘: ${todayInfo()}
-질문: "${q}"
+사용자 말: "${q}"
 
-규칙:
+먼저 사용자 말이 (A) 메모를 찾거나 묻는 질문인지, (B) 메모를 바꾸라는 요청(완료 처리, 날짜·내용 변경, 내용 덧붙이기, 카테고리 변경, 삭제)인지 판단한다. 질문과 요청이 같이 있으면 둘 다 한다.
+
+(A) 질문:
 - 관련 메모가 있으면 answer에 한두 문장으로 답한다. 기한이나 작성일이 있으면 함께 말한다 (예: "12월 둘째 주(12/13)까지 디럭스 유모차를 사야 한다고 11/28에 메모했어요.").
-- ids에는 관련 메모의 id를 관련도 순으로 최대 10개 넣는다.
+- ids에는 관련 메모 id를 관련도 순으로 최대 10개.
 - 관련 메모가 없으면 answer는 "관련 메모를 찾지 못했어요.", ids는 [].
+
+(B) 바꾸기 요청:
+- 바꿀 메모를 찾아 edits에 넣는다. 어떤 메모인지 애매하면 바꾸지 말고 answer에 어떤 메모인지 되묻는다.
+- 각 edit에는 id와 note(무엇을 바꾸는지 짧게)를 넣고, 바뀌는 항목만 넣는다:
+  - text: 새 한 줄 정리. 날짜나 상태가 바뀌면 이전 값을 괄호로 남긴다. 예: 기존 "유모차 구매 필요 - 기간: 12월 20일"을 12월 1일에 샀다고 하면 → "유모차 구매 완료 - 12월 1일 (기존 기한: 12월 20일)"
+  - done: 완료면 true, 완료 취소면 false
+  - due: 기한이 바뀌면 새 날짜 YYYY-MM-DD, 기한을 없애면 null
+  - dueText: due를 바꿀 때 기한 표현
+  - category: 카테고리를 바꿀 때만
+  - delete: 지우라고 할 때만 true
+- answer에는 무엇을 어떻게 바꿀지 한 문장으로 적는다. ids에는 바꿀 메모 id를 넣는다.
 - 목록에 없는 내용을 지어내지 않는다.
 
-JSON 하나만 출력: {"answer":"","ids":[]}
+JSON 하나만 출력: {"answer":"","ids":[],"edits":[{"id":"","note":"","text":"","done":true}]}
+바꿀 게 없으면 edits는 [].
 
 메모 목록:
 ${lines.join('\n')}`;
 }
+let pendingEdits = [];
 async function askAI() {
   const q = $('#q').value.trim();
   if (!q) { toast('찾을 내용을 말하거나 적어주세요'); return; }
@@ -881,15 +906,73 @@ async function askAI() {
   if (!S.key) { toast('설정에서 AI 키를 먼저 넣어주세요'); localSearch(); return; }
   if (!navigator.onLine) { toast('오프라인이라 단어 검색 결과만 보여드려요'); localSearch(); return; }
   const ans = $('#answer');
+  hideEdits();
   ans.classList.remove('hidden'); ans.innerHTML = '<span class="spin"></span> 찾는 중…';
   try {
     const r = await gemini(searchPrompt(q));
     ans.textContent = str(r.answer) || '관련 메모를 찾지 못했어요.';
     const ids = (Array.isArray(r.ids) ? r.ids : []).map(String).filter(id => memos.some(m => m.id === id));
     renderResults(ids, true);
+    showEdits(Array.isArray(r.edits) ? r.edits : []);
   } catch (e) {
-    ans.textContent = 'AI 검색 실패: ' + (e.message === 'NO_KEY' ? 'API 키가 없어요' : e.message);
+    ans.textContent = 'AI 실패: ' + (e.message === 'NO_KEY' ? 'API 키가 없어요' : e.message);
   }
+}
+// AI가 제안한 수정을 정리 (바뀌는 항목만 남김)
+function cleanEdit(e) {
+  const m = memos.find(x => x.id === String(e && e.id)); if (!m) return null;
+  const c = { id: m.id, note: str(e.note) };
+  if (e.delete === true) { c.delete = true; return c; }
+  if (str(e.text) && str(e.text) !== m.text) c.text = str(e.text);
+  if (typeof e.done === 'boolean' && e.done !== !!m.done) c.done = e.done;
+  if ('due' in e && (e.due === null || isYmd(e.due)) && e.due !== m.due) { c.due = e.due; c.dueText = str(e.dueText) || null; }
+  if (str(e.category) && str(e.category) !== m.category) c.category = str(e.category);
+  return Object.keys(c).length > 2 ? c : null;
+}
+function hideEdits() { pendingEdits = []; $('#editBox').classList.add('hidden'); }
+function showEdits(raw) {
+  pendingEdits = raw.map(cleanEdit).filter(Boolean);
+  if (!pendingEdits.length) { hideEdits(); return; }
+  const rows = pendingEdits.map(c => {
+    const m = memos.find(x => x.id === c.id);
+    const chg = [];
+    if (c.delete) chg.push('휴지통으로 이동');
+    if (c.done === true) chg.push('완료로 표시');
+    if (c.done === false) chg.push('완료 취소');
+    if ('due' in c) chg.push(c.due ? `기한 ${m.due || '없음'} → ${c.due}` : '기한 없앰');
+    if (c.category) chg.push(`카테고리 ${m.category} → ${c.category}`);
+    return `<div class="edit-item">
+      <div class="before">${esc(m.text)}</div>
+      ${c.text ? `<div class="after">${esc(c.text)}</div>` : ''}
+      ${chg.length ? `<div class="chg">${esc(chg.join(' · '))}</div>` : ''}</div>`;
+  }).join('');
+  const box = $('#editBox');
+  box.innerHTML = `<h2>이렇게 바꿀까요?</h2>${rows}
+    <div class="btns"><button id="applyEdits" class="primary">적용</button><button id="cancelEdits">취소</button></div>`;
+  box.classList.remove('hidden');
+}
+async function applyEdits() {
+  const list = pendingEdits.slice(); hideEdits();
+  const snaps = [], dels = [];
+  for (const c of list) {
+    const m = memos.find(x => x.id === c.id); if (!m) continue;
+    if (c.delete) { dels.push(m.id); continue; }
+    const snap = { text: m.text, done: !!m.done, due: m.due, dueText: m.dueText, category: m.category };
+    snaps.push({ m, snap, history: (m.history || []).slice() });
+    m.history = (m.history || []).concat([{ at: Date.now(), ...snap }]).slice(-20);
+    if ('text' in c) m.text = c.text;
+    if ('done' in c) m.done = c.done;
+    if ('due' in c) { m.due = c.due; m.dueText = c.dueText; }
+    if (c.category) { m.category = c.category; m.catLocked = true; addCategory(c.category); }
+    m.updatedAt = Date.now();
+  }
+  if (snaps.length) await DB.putMany(snaps.map(x => x.m));
+  if (dels.length) await deleteMemos(dels);
+  render();
+  if (snaps.length) toast(`${snaps.length}개를 바꿨어요`, 5000, '되돌리기', async () => {
+    snaps.forEach(({ m, snap, history }) => { Object.assign(m, snap); m.history = history; m.updatedAt = Date.now(); });
+    await DB.putMany(snaps.map(x => x.m)); render(); toast('되돌렸어요');
+  });
 }
 
 // ---------- 노션 CSV ----------
@@ -1142,6 +1225,10 @@ $('#trashList').addEventListener('click', async e => {
 $('#q').addEventListener('input', localSearch);
 $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') askAI(); });
 $('#askBtn').addEventListener('click', askAI);
+$('#editBox').addEventListener('click', e => {
+  if (e.target.id === 'applyEdits') applyEdits();
+  if (e.target.id === 'cancelEdits') { hideEdits(); toast('바꾸지 않았어요'); }
+});
 $('#qMic').addEventListener('click', () => listen($('#q'), $('#qMic'), null, () => { S.key && navigator.onLine ? askAI() : localSearch(); }));
 $('#saveKeyBtn').addEventListener('click', saveSettings);
 $('#testBtn').addEventListener('click', testConnection);
