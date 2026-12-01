@@ -174,10 +174,8 @@
     <div class="card">
       <p>Google AI Studio에서 발급한 API 키를 넣으세요. 키는 이 폰에만 저장돼요.</p>
       <input id="keyInput" type="password" placeholder="API 키" autocomplete="off">
-      <div class="row">
-        <input id="modelInput" type="text" list="modelList" placeholder="모델 이름" autocomplete="off">
-        <datalist id="modelList"></datalist>
-      </div>
+      <p style="margin-top:8px">모델은 앱이 자동으로 골라요. 한 모델이 바쁘거나 사용량을 다 쓰면 다른 모델로 바꿔서 시도해요.</p>
+      <div id="modelStatus" class="hint"></div>
       <div class="btns">
         <button id="saveKeyBtn" class="primary">저장</button>
         <button id="testBtn">연결 테스트</button>
@@ -249,7 +247,6 @@
 
 <script>
 'use strict';
-const DEFAULT_MODEL = 'gemini-3.8-flash';
 const DEFAULT_CATS = ['육아', '업무', '아이디어', '생활'];
 const TYPES = ['할 일', '아이디어', '정보', '생각'];
 const WD = '일월화수목금토';
@@ -305,8 +302,6 @@ const DB = (() => {
 const S = {
   get key() { return localStorage.getItem('gemini_key') || ''; },
   set key(v) { localStorage.setItem('gemini_key', v); },
-  get model() { return (localStorage.getItem('gemini_model') || DEFAULT_MODEL).replace(/^models\//, ''); },
-  set model(v) { localStorage.setItem('gemini_model', v); },
   get autoSave() { return localStorage.getItem('auto_save') === '1'; },
   set autoSave(v) { localStorage.setItem('auto_save', v ? '1' : '0'); },
 };
@@ -332,23 +327,121 @@ function addCategory(c) {
 }
 const sortMemos = () => memos.sort((a, b) => b.createdAt - a.createdAt);
 
-// ---------- Gemini ----------
+// ---------- Gemini (모델 자동 선택) ----------
+const API = 'https://generativelanguage.googleapis.com/v1beta';
+const FALLBACK_MODELS = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite'];
+const M = {
+  get list() {
+    try { const c = JSON.parse(localStorage.getItem('model_cache')); if (c && c.names && c.names.length) return c.names; } catch {}
+    return FALLBACK_MODELS;
+  },
+  get cacheAt() { try { return JSON.parse(localStorage.getItem('model_cache')).at || 0; } catch { return 0; } },
+  get blocks() { try { return JSON.parse(localStorage.getItem('model_blocks')) || {}; } catch { return {}; } },
+  block(name, ms, reason) { const b = this.blocks; b[name] = { until: Date.now() + ms, reason }; localStorage.setItem('model_blocks', JSON.stringify(b)); },
+  unblock(name) { const b = this.blocks; if (b[name]) { delete b[name]; localStorage.setItem('model_blocks', JSON.stringify(b)); } },
+  get last() { return localStorage.getItem('model_last') || ''; },
+  set last(v) { localStorage.setItem('model_last', v); },
+  reset() { ['model_cache', 'model_blocks', 'model_last'].forEach(k => localStorage.removeItem(k)); },
+};
+// 글을 다루는 Gemini 모델만 골라 좋은 순서로 정렬: flash → flash-lite → pro, 정식 → preview, 새 버전 → 옛 버전
+function rankModels(names) {
+  const skip = /tts|image|audio|live|embed|aqa|robot|computer|vision|nano|banana|omni|veo|imagen|learnlm|gemma|native|research|guard|tuning/i;
+  const ver = n => { const m = n.match(/gemini-(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : (/latest/.test(n) ? 99 : 0); };
+  const tier = n => (/pro/.test(n) ? 2 : /lite/.test(n) ? 1 : 0);
+  const pre = n => (/preview|exp/.test(n) ? 1 : 0);
+  return names.filter(n => /^gemini-/.test(n) && /flash|pro/.test(n) && !skip.test(n))
+    .sort((a, b) => tier(a) - tier(b) || pre(a) - pre(b) || ver(b) - ver(a) || a.length - b.length);
+}
+async function fetchModels(key) {
+  let names = [], token = '';
+  for (let page = 0; page < 5; page++) {
+    const res = await fetch(`${API}/models?pageSize=200${token ? '&pageToken=' + encodeURIComponent(token) : ''}`, { headers: { 'x-goog-api-key': key } });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { const e = new Error(keyErrorText(data.error?.message, res.status)); e.fatal = res.status === 400 || res.status === 401 || res.status === 403; throw e; }
+    names = names.concat((data.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace(/^models\//, '')));
+    token = data.nextPageToken; if (!token) break;
+  }
+  return rankModels(names);
+}
+async function refreshModels(force) {
+  if (!force && Date.now() - M.cacheAt < 12 * 3600000) return;
+  const ranked = await fetchModels(S.key);
+  if (ranked.length) localStorage.setItem('model_cache', JSON.stringify({ at: Date.now(), names: ranked }));
+}
+function keyErrorText(msg, status) {
+  if (/api key|api_key/i.test(msg || '')) return 'API 키가 올바르지 않아요. 설정에서 확인해 주세요';
+  if (status === 403) return 'API 키에 권한이 없어요. 설정에서 키를 확인해 주세요';
+  return `AI 연결 오류 (${status})`;
+}
+// 오류에 들어 있는 "언제 다시 시도하라"는 시간을 밀리초로
+function retryDelay(data) {
+  const d = (data.error?.details || []).find(x => x.retryDelay);
+  if (d && parseFloat(d.retryDelay) > 0) return parseFloat(d.retryDelay) * 1000;
+  const m = (data.error?.message || '').match(/retry in ([\d.hms]+)/i);
+  if (m) {
+    const t = m[1], h = t.match(/([\d.]+)h/), mi = t.match(/([\d.]+)m(?!s)/), sc = t.match(/([\d.]+)s/);
+    const ms = ((h ? +h[1] : 0) * 3600 + (mi ? +mi[1] : 0) * 60 + (sc ? +sc[1] : 0)) * 1000;
+    if (ms > 0) return ms;
+  }
+  return 0;
+}
+const hhmm = t => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+function waitError() {
+  const b = M.blocks, now = Date.now();
+  const untils = M.list.map(n => b[n] && b[n].until).filter(u => u && u > now);
+  const next = untils.length ? Math.min(...untils) : now + 60000;
+  const quota = M.list.every(n => !b[n] || b[n].until <= now || b[n].reason === 'quota');
+  const e = new Error(`${quota ? '오늘 무료 사용량을 다 썼어요' : 'AI가 지금 바빠요'} · ${hhmm(next)} 이후 자동으로 다시 정리할게요`);
+  e.retryAt = next;
+  return e;
+}
 async function gemini(prompt) {
   if (!S.key) throw new Error('NO_KEY');
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(S.model)}:generateContent`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.key },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: 'application/json' },
-    }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error?.message || `AI 요청 실패 (HTTP ${res.status})`);
-  const parts = data.candidates?.[0]?.content?.parts || [];
-  const text = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('');
-  return parseJSON(text);
+  try { await refreshModels(); } catch (e) { if (e.fatal) throw e; }
+  const now = Date.now(), b = M.blocks;
+  let order = M.list.slice();
+  if (M.last && order.includes(M.last)) order = [M.last, ...order.filter(n => n !== M.last)];
+  const avail = order.filter(n => !(b[n] && b[n].until > now));
+  if (!avail.length) throw waitError();
+  for (const model of avail.slice(0, 6)) {
+    let res, data;
+    try {
+      res = await fetch(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': S.key },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json' },
+        }),
+      });
+      data = await res.json().catch(() => ({}));
+    } catch { throw new Error('인터넷 연결이 불안정해요 · 연결되면 다시 정리할게요'); }
+    if (res.ok) {
+      M.last = model; M.unblock(model); renderModelStatus();
+      const parts = data.candidates?.[0]?.content?.parts || [];
+      return parseJSON(parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join(''));
+    }
+    const msg = data.error?.message || '';
+    if (res.status === 429) M.block(model, retryDelay(data) || 60000, /per ?day|daily/i.test(msg) ? 'quota' : 'rate');
+    else if (res.status >= 500) M.block(model, 5 * 60000, 'busy');
+    else if (res.status === 404 || (res.status === 400 && /not found|not supported|unsupported|no longer/i.test(msg))) M.block(model, 24 * 3600000, 'unavailable');
+    else { const e = new Error(keyErrorText(msg, res.status)); e.fatal = true; throw e; }
+  }
+  renderModelStatus();
+  const left = order.filter(n => !(M.blocks[n] && M.blocks[n].until > Date.now()));
+  if (left.length) { const e = new Error('AI가 지금 바빠요 · 잠시 후 다른 모델로 다시 정리할게요'); e.retryAt = Date.now() + 5000; throw e; }
+  throw waitError();
+}
+function renderModelStatus() {
+  const el = $('#modelStatus'); if (!el) return;
+  if (!S.key) { el.textContent = ''; return; }
+  const b = M.blocks, now = Date.now();
+  const resting = M.list.filter(n => b[n] && b[n].until > now);
+  const label = { quota: '사용량 소진', rate: '요청 많음', busy: '바쁨', unavailable: '사용 불가' };
+  el.innerHTML = [
+    `쓸 수 있는 모델 ${M.list.length}개${M.last ? ` · 최근 사용: <b>${esc(M.last)}</b>` : ''}`,
+    ...resting.slice(0, 5).map(n => `${esc(n)} · ${label[b[n].reason] || '쉬는 중'} (${hhmm(b[n].until)}까지)`),
+  ].join('<br>');
 }
 function parseJSON(t) {
   try { return JSON.parse(t); } catch {}
@@ -405,10 +498,16 @@ async function processPending() {
       catch (e) {
         m.error = e.message === 'NO_KEY' ? null : e.message;
         await DB.put(m);
-        break; // 네트워크·키 문제일 수 있으니 다음 기회에 다시 시도
+        if (e.retryAt) scheduleRetry(e.retryAt);
+        break; // 지금은 더 시도하지 않고, 정해진 시간에 자동으로 다시 시도
       } finally { render(); }
     }
   } finally { processing = false; }
+}
+let retryTimer = null;
+function scheduleRetry(at) {
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(processPending, Math.max(1000, at - Date.now() + 1000));
 }
 
 // ---------- 메모 저장 ----------
@@ -465,7 +564,7 @@ function memoHTML(m, open) {
     <div class="text">${esc(m.text)}</div>${sub}
     <div class="detail">
       <div class="raw"><b>원문</b> ${esc(m.raw)}</div>
-      ${m.error ? `<div class="err">정리 실패: ${esc(m.error)}</div>` : ''}
+      ${m.error ? `<div class="err">${esc(m.error)}</div>` : ''}
       <div class="actions">
         <button data-act="done">${m.done ? '완료 취소' : '완료'}</button>
         <button data-act="cat">카테고리</button>
@@ -941,25 +1040,20 @@ async function testConnection() {
   if (!key) { hint.textContent = 'API 키를 먼저 넣어주세요'; return; }
   hint.innerHTML = '<span class="spin"></span> 확인 중…';
   try {
-    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
-    const names = (data.models || [])
-      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
-      .map(m => m.name.replace(/^models\//, ''));
-    $('#modelList').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
-    const model = str($('#modelInput').value) || S.model;
-    hint.textContent = names.includes(model)
-      ? `연결 성공 · "${model}" 사용 가능`
-      : `키는 정상이에요. 다만 "${model}" 모델이 목록에 없어요. 모델 칸을 눌러 목록에서 flash 모델을 골라주세요.`;
+    const names = await fetchModels(key);
+    if (!names.length) throw new Error('이 키로 쓸 수 있는 글쓰기 모델이 없어요');
+    hint.textContent = `연결 성공 · 쓸 수 있는 모델 ${names.length}개를 찾았어요. 저장을 눌러주세요.`;
   } catch (e) { hint.textContent = '연결 실패: ' + e.message; }
 }
-function saveSettings() {
-  const k = str($('#keyInput').value), m = str($('#modelInput').value);
-  if (k) S.key = k;
-  S.model = (m || DEFAULT_MODEL).replace(/^models\//, '');
+async function saveSettings() {
+  const k = str($('#keyInput').value);
+  if (k && k !== S.key) { S.key = k; M.reset(); } // 키가 바뀌면 사용량·모델 정보를 새로 시작
   $('#keyInput').value = ''; $('#keyInput').placeholder = S.key ? 'API 키 저장됨 (바꾸려면 새로 입력)' : 'API 키';
   toast('저장했어요');
+  try { await refreshModels(true); } catch (e) { $('#testHint').textContent = '연결 실패: ' + e.message; }
+  renderModelStatus();
+  memos.forEach(m => { if (m.status === 'pending') m.error = null; });
+  render();
   processPending();
 }
 
@@ -1037,7 +1131,7 @@ window.addEventListener('offline', render);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) processPending(); });
 
 (async function init() {
-  $('#modelInput').value = S.model;
+  renderModelStatus();
   $('#keyInput').placeholder = S.key ? 'API 키 저장됨 (바꾸려면 새로 입력)' : 'API 키';
   $('#autoSave').checked = S.autoSave;
   try { const all = await DB.all(); memos = all.filter(m => !m.deletedAt); trash = all.filter(m => m.deletedAt); }
