@@ -276,9 +276,9 @@
   <span id="selCount">0개 선택</span>
   <button id="selAll">전체 선택</button>
   <div class="row2">
-    <button data-st="open">진행으로</button>
-    <button data-st="done">완료로</button>
-    <button data-st="hold">보류로</button>
+    <button data-st="open">진행 처리</button>
+    <button data-st="done">완료 처리</button>
+    <button data-st="hold">보류 처리</button>
     <button id="selDel" class="del">삭제</button>
   </div>
 </div>
@@ -613,7 +613,7 @@ function memoHTML(m, open) {
         `<div>${fmtTime(h.at)} · ${esc(h.text)}${h.state && h.state !== 'open' ? ` (${ST[h.state]})` : h.done ? ' (완료)' : ''}</div>`).join('')}</div>` : ''}
       ${m.error ? `<div class="err">${esc(m.error)}</div>` : ''}
       <div class="actions">
-        ${['open', 'done', 'hold'].filter(x => x !== st).map(x => `<button data-act="st-${x}">${stRo(x)}</button>`).join('')}
+        ${['open', 'done', 'hold'].filter(x => x !== st).map(x => `<button data-act="st-${x}">${ST[x]} 처리</button>`).join('')}
         <button data-act="cat">카테고리</button>
         <button data-act="edit">원문 수정</button>
         <button data-act="redo">다시 정리</button>
