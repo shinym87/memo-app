@@ -40,6 +40,9 @@
   .field { position: relative; flex: 1; min-width: 0; }
   .field textarea { padding-right: 44px; }
   .field input { padding-right: 40px; }
+  input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+  /* API 키는 가리되, 비밀번호 칸으로 보이지 않게 해서 크롬이 비밀번호로 저장하지 않도록 함 */
+  .secret { -webkit-text-security: disc; }
   .clear { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
     background: var(--line); color: var(--muted); font-size: 18px; line-height: 32px; text-align: center; }
   .field.search .clear { top: 50%; transform: translateY(-50%); width: 28px; height: 28px; line-height: 28px; font-size: 16px; }
@@ -163,7 +166,7 @@
   <section id="view-memo" class="view active">
     <div class="card">
       <div class="field">
-        <textarea id="input" placeholder="떠오른 걸 말하거나 적어두세요&#10;예: 디럭스 유모차 12월 둘째주 내에 사야돼"></textarea>
+        <textarea id="input" autocomplete="off" placeholder="떠오른 걸 말하거나 적어두세요&#10;예: 디럭스 유모차 12월 둘째주 내에 사야돼"></textarea>
         <button id="clearInput" class="clear hidden" aria-label="입력 내용 모두 지우기">✕</button>
       </div>
       <div class="row">
@@ -186,7 +189,7 @@
     <div class="card">
       <div class="row" style="margin-top:0">
         <div class="field search">
-          <input id="q" type="text" placeholder="예: 유모차 언제까지 사야 돼?" enterkeyhint="search">
+          <input id="q" type="search" name="memo-search" autocomplete="off" placeholder="예: 유모차 언제까지 사야 돼?" enterkeyhint="search">
           <button id="clearQ" class="clear hidden" aria-label="검색어 모두 지우기">✕</button>
         </div>
         <button id="qMic" class="mic small" aria-label="음성으로 찾기"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
@@ -204,7 +207,7 @@
     <div class="section-title">AI 연결 (Gemini)</div>
     <div class="card">
       <p>Google AI Studio에서 발급한 API 키를 넣으세요. 키는 이 폰에만 저장돼요.</p>
-      <input id="keyInput" type="password" placeholder="API 키" autocomplete="off">
+      <input id="keyInput" type="text" class="secret" name="gemini-api-key" placeholder="API 키" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore>
       <p style="margin-top:8px">모델은 앱이 자동으로 골라요. 한 모델이 바쁘거나 사용량을 다 쓰면 다른 모델로 바꿔서 시도해요.</p>
       <div id="modelStatus" class="hint"></div>
       <div class="btns">
@@ -218,7 +221,7 @@
     <div class="section-title">노션에서 가져오기</div>
     <div class="card">
       <p>노션 표에서 ··· → 내보내기 → CSV로 받은 파일을 고르세요. 엑셀 파일은 "CSV UTF-8"로 저장하면 돼요. 같은 카테고리로 다시 가져오면 이전에 가져온 것을 새 내용으로 바꿔요(앱에서 직접 쓴 메모는 그대로).</p>
-      <input id="csvCat" type="text" value="출산준비" placeholder="카테고리 이름">
+      <input id="csvCat" type="text" autocomplete="off" value="출산준비" placeholder="카테고리 이름">
       <label class="check"><input type="checkbox" id="csvAI" checked> AI로 한 줄씩 다듬기</label>
       <div class="btns">
         <button id="csvBtn" class="primary">CSV 파일 고르기</button>
