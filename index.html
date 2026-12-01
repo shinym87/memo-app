@@ -61,7 +61,27 @@
   .listbar { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); margin: 2px 2px 8px; }
   .listbar label { display: flex; gap: 6px; align-items: center; }
   ul { list-style: none; margin: 0; padding: 0; }
-  .memo { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin-bottom: 8px; }
+  .memo-wrap { position: relative; margin-bottom: 8px; border-radius: var(--radius); overflow: hidden; touch-action: pan-y;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .memo { position: relative; z-index: 1; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px;
+    transition: transform 0.2s ease; }
+  .swipe-act { position: absolute; top: 0; bottom: 0; width: 50%; display: flex; align-items: center; background: var(--danger); visibility: hidden; }
+  .memo-wrap.swiping .swipe-act, .memo-wrap.sw-left .swipe-act, .memo-wrap.sw-right .swipe-act { visibility: visible; }
+  .swipe-act.l { left: 0; justify-content: flex-start; }
+  .swipe-act.r { right: 0; justify-content: flex-end; }
+  .swipe-act button { width: 88px; height: 100%; border: 0; border-radius: 0; background: none; color: #fff; font-weight: 700; }
+  .memo-wrap.sw-left .memo { transform: translateX(-88px); }
+  .memo-wrap.sw-right .memo { transform: translateX(88px); }
+  .ck { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--muted); flex: none; display: grid; place-items: center; margin-right: 8px; }
+  .ck.on { background: var(--accent); border-color: var(--accent); }
+  .ck.on::after { content: ''; width: 6px; height: 11px; border: solid var(--accent-ink); border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px, -1px); }
+  .memo-wrap.selected .memo { border-color: var(--accent); background: var(--accent-soft); }
+  .memo .lead { display: flex; align-items: flex-start; min-width: 0; }
+  #selBar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; align-items: center; gap: 8px; background: var(--card);
+    border-top: 1px solid var(--line); padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+  #selBar #selCount { flex: 1; font-weight: 600; }
+  #selBar .del { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; }
+  #toast button { margin-left: 10px; background: none; border: 0; color: var(--accent-soft); font-weight: 700; padding: 0; }
   .memo .top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
   .badges { display: flex; flex-wrap: wrap; gap: 4px; }
   .b { font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
@@ -97,6 +117,13 @@
     background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 99px; font-size: 14px; opacity: 0;
     transition: 0.2s; pointer-events: none; max-width: 90vw; text-align: center; z-index: 10; }
   #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #toast.show.has-act { pointer-events: auto; }
+  .trash-head { display: flex; justify-content: space-between; margin-bottom: 8px; }
+  .trash-item { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin-bottom: 8px; }
+  .trash-item .text { color: var(--muted); word-break: break-word; }
+  .trash-item .top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+  .trash-item time { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .trash-item .text { margin-top: 6px; }
   .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: s 0.8s linear infinite; vertical-align: -1px; }
   @keyframes s { to { transform: rotate(360deg); } }
 </style>
@@ -171,6 +198,12 @@
       <div id="csvHint" class="hint"></div>
     </div>
 
+    <div class="section-title">휴지통</div>
+    <div class="card">
+      <p>삭제한 메모는 휴지통에 30일 동안 보관했다가 자동으로 영구 삭제돼요.</p>
+      <div class="btns"><button id="openTrashBtn">휴지통 보기</button></div>
+    </div>
+
     <div class="section-title">백업</div>
     <div class="card">
       <p>메모는 이 폰 안에만 저장돼요. 폰을 바꾸거나 잃어버릴 때를 대비해 가끔 백업해 두세요.</p>
@@ -190,6 +223,15 @@
       <div class="btns"><button id="addCatBtn">카테고리 추가</button></div>
     </div>
   </section>
+  <!-- 휴지통 -->
+  <section id="view-trash" class="view">
+    <div class="trash-head">
+      <button id="trashBack">← 설정</button>
+      <button id="trashEmpty" class="danger">휴지통 비우기</button>
+    </div>
+    <div class="hint" style="margin:0 2px 8px">30일이 지나면 자동으로 영구 삭제돼요.</div>
+    <ul id="trashList"></ul>
+  </section>
 </main>
 
 <nav class="tabs">
@@ -197,6 +239,12 @@
   <button data-view="search"><svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>찾기</button>
   <button data-view="settings"><svg viewBox="0 0 24 24"><path d="M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54A.5.5 0 0 0 13.9 2.5h-3.84a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.67 8.98a.5.5 0 0 0 .12.64l2.03 1.58a7.07 7.07 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.61.22l2.39-.96c.49.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .44-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>설정</button>
 </nav>
+<div id="selBar" class="hidden">
+  <button id="selCancel">취소</button>
+  <span id="selCount">0개 선택</span>
+  <button id="selAll">전체 선택</button>
+  <button id="selDel" class="del">삭제</button>
+</div>
 <div id="toast"></div>
 
 <script>
@@ -215,8 +263,15 @@ const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())
 const isYmd = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const todayInfo = () => { const d = new Date(); return `${ymd(d)} (${WD[d.getDay()]}요일)`; };
 
-function toast(msg, ms = 2400) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+function toast(msg, ms = 2400, actLabel, onAct) {
+  const t = $('#toast'); t.textContent = msg;
+  t.classList.toggle('has-act', !!actLabel);
+  if (actLabel) {
+    const b = document.createElement('button'); b.textContent = actLabel;
+    b.onclick = () => { t.classList.remove('show'); onAct(); };
+    t.appendChild(b);
+  }
+  t.classList.add('show');
   clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove('show'), ms);
 }
 
@@ -257,6 +312,8 @@ const S = {
 };
 
 let memos = [];
+let trash = [];
+const TRASH_DAYS = 30;
 const state = { filter: '전체', hideDone: localStorage.getItem('hide_done') === '1' };
 
 function savedCats() {
@@ -398,8 +455,13 @@ function memoHTML(m, open) {
     b.push(`<span class="b pending">${busy ? '<span class="spin"></span> 정리 중' : '정리 대기'}</span>`);
   }
   const sub = m.due || m.dueText ? `<div class="sub">기한: ${esc(m.dueText || '')}${m.due ? ` (${m.due})` : ''}</div>` : '';
-  return `<li class="memo${m.done ? ' done' : ''}${open ? ' open' : ''}" data-id="${m.id}">
-    <div class="top"><div class="badges">${b.join('')}</div><time>${fmtTime(m.createdAt)}</time></div>
+  const sel = selectMode && selected.has(m.id);
+  const ck = selectMode ? `<span class="ck${sel ? ' on' : ''}"></span>` : '';
+  return `<li class="memo-wrap${sel ? ' selected' : ''}" data-id="${m.id}">
+    <div class="swipe-act l"><button data-act="swdel">삭제</button></div>
+    <div class="swipe-act r"><button data-act="swdel">삭제</button></div>
+    <div class="memo${m.done ? ' done' : ''}${open && !selectMode ? ' open' : ''}">
+    <div class="top"><div class="lead">${ck}<div class="badges">${b.join('')}</div></div><time>${fmtTime(m.createdAt)}</time></div>
     <div class="text">${esc(m.text)}</div>${sub}
     <div class="detail">
       <div class="raw"><b>원문</b> ${esc(m.raw)}</div>
@@ -411,7 +473,7 @@ function memoHTML(m, open) {
         <button data-act="redo">다시 정리</button>
         <button data-act="del" class="danger">삭제</button>
       </div>
-    </div></li>`;
+    </div></div></li>`;
 }
 const openIds = new Set();
 
@@ -432,6 +494,7 @@ function render() {
   // 목록
   const list = visible.filter(m => state.filter === '전체' || m.category === state.filter);
   $('#countText').textContent = `${list.length}개`;
+  state.visibleIds = list.map(m => m.id);
   $('#list').innerHTML = list.length ? list.map(m => memoHTML(m, openIds.has(m.id))).join('')
     : `<div class="empty">${memos.length ? '이 조건에 맞는 메모가 없어요' : '아직 메모가 없어요.<br>떠오르는 게 있으면 마이크를 눌러 말해보세요.'}</div>`;
   $('#hideDone').checked = state.hideDone;
@@ -439,20 +502,169 @@ function render() {
 
   if (lastResultIds) renderResults(lastResultIds, false);
   renderCatManage();
+  renderTrash();
+  updateSelBar();
 }
 
 function renderCatManage() {
   $('#catManage').innerHTML = savedCats().map(c => `<span class="b cat">${esc(c)}</span>`).join('');
 }
 
-// ---------- 메모 동작 ----------
+// ---------- 삭제 (되돌리기 가능) ----------
+let undoBuf = null;
+async function deleteMemos(ids) {
+  const set = new Set(ids);
+  const removed = memos.filter(m => set.has(m.id));
+  if (!removed.length) return;
+  const now = Date.now();
+  removed.forEach(m => { m.deletedAt = now; });
+  await DB.putMany(removed);
+  memos = memos.filter(m => !set.has(m.id));
+  trash = removed.concat(trash);
+  if (lastResultIds) lastResultIds = lastResultIds.filter(id => !set.has(id));
+  removed.forEach(m => openIds.delete(m.id));
+  undoBuf = removed;
+  render();
+  toast(`${removed.length}개를 휴지통으로 옮겼어요`, 5000, '되돌리기', async () => {
+    const r = undoBuf; undoBuf = null; if (!r) return;
+    await restoreMemos(r.map(m => m.id));
+    toast('되돌렸어요');
+  });
+}
+async function restoreMemos(ids) {
+  const set = new Set(ids);
+  const back = trash.filter(m => set.has(m.id));
+  back.forEach(m => { delete m.deletedAt; m.updatedAt = Date.now(); });
+  await DB.putMany(back);
+  trash = trash.filter(m => !set.has(m.id));
+  memos = memos.concat(back); sortMemos(); render();
+}
+async function purgeMemos(ids) {
+  const set = new Set(ids);
+  await DB.delMany(ids);
+  trash = trash.filter(m => !set.has(m.id));
+  render();
+}
+async function purgeExpired() {
+  const limit = Date.now() - TRASH_DAYS * 86400000;
+  const old = trash.filter(m => m.deletedAt < limit).map(m => m.id);
+  if (old.length) await purgeMemos(old);
+}
+function renderTrash() {
+  $('#openTrashBtn').textContent = `휴지통 보기 (${trash.length}개)`;
+  if (!$('#view-trash').classList.contains('active')) return;
+  const list = trash.slice().sort((a, b) => b.deletedAt - a.deletedAt);
+  $('#trashList').innerHTML = list.length ? list.map(m => {
+    const left = Math.max(0, TRASH_DAYS - Math.floor((Date.now() - m.deletedAt) / 86400000));
+    return `<li class="trash-item" data-id="${m.id}">
+      <div class="top"><div class="badges"><span class="b cat">${esc(m.category)}</span><span class="b">${left}일 후 영구 삭제</span></div>
+      <time>${fmtTime(m.deletedAt)} 삭제</time></div>
+      <div class="text">${esc(m.text)}</div>
+      <div class="actions"><button data-act="restore">복원</button><button data-act="purge" class="danger">영구 삭제</button></div></li>`;
+  }).join('') : '<div class="empty">휴지통이 비어 있어요</div>';
+}
+
+// ---------- 선택 모드 (꾹 눌러 여러 개 선택) ----------
+let selectMode = false;
+const selected = new Set();
+function enterSelect(id) {
+  closeSwipe();
+  selectMode = true; selected.clear(); selected.add(id);
+  history.pushState({ sel: 1 }, '');
+  render();
+}
+function exitSelect(fromPop) {
+  if (!selectMode) return;
+  selectMode = false; selected.clear();
+  if (!fromPop && history.state && history.state.sel) history.back();
+  render();
+}
+function currentIds() {
+  return $('#view-search').classList.contains('active') ? (lastResultIds || []) : (state.visibleIds || []);
+}
+function updateSelBar() {
+  $('#selBar').classList.toggle('hidden', !selectMode);
+  $('#selCount').textContent = `${selected.size}개 선택`;
+  const ids = currentIds();
+  $('#selAll').textContent = ids.length && ids.every(id => selected.has(id)) ? '선택 해제' : '전체 선택';
+}
+
+// ---------- 밀어서 삭제 / 꾹 누르기 ----------
+const SW = 88;
+const G = { el: null, sx: 0, sy: 0, dx: 0, base: 0, mode: null, timer: null, skipClick: false };
+let swOpen = null;
+function closeSwipe(except) {
+  if (swOpen && swOpen !== except) swOpen.classList.remove('sw-left', 'sw-right');
+  if (swOpen !== except) swOpen = null;
+}
+function bindGestures(box) {
+  box.addEventListener('pointerdown', e => {
+    const w = e.target.closest('.memo-wrap');
+    if (!w || e.target.closest('.swipe-act') || e.target.closest('.actions')) return;
+    G.skipClick = false;
+    G.el = w; G.sx = e.clientX; G.sy = e.clientY; G.dx = 0; G.mode = null;
+    G.base = w.classList.contains('sw-left') ? -SW : w.classList.contains('sw-right') ? SW : 0;
+    clearTimeout(G.timer);
+    if (!selectMode) G.timer = setTimeout(() => {
+      if (G.el === w && !G.mode) {
+        G.mode = 'press'; G.skipClick = true;
+        if (navigator.vibrate) navigator.vibrate(30);
+        enterSelect(w.dataset.id);
+      }
+    }, 500);
+  });
+  box.addEventListener('pointermove', e => {
+    if (!G.el) return;
+    const dx = e.clientX - G.sx, dy = e.clientY - G.sy;
+    if (!G.mode && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
+      clearTimeout(G.timer);
+      if (Math.abs(dx) > Math.abs(dy) && !selectMode) {
+        G.mode = 'swipe'; closeSwipe(G.el); G.el.classList.add('swiping');
+        G.el.querySelector('.memo').style.transition = 'none';
+        try { G.el.setPointerCapture(e.pointerId); } catch {}
+      } else G.mode = 'scroll';
+    }
+    if (G.mode === 'swipe') {
+      G.dx = Math.max(-SW * 1.4, Math.min(SW * 1.4, G.base + dx));
+      G.el.querySelector('.memo').style.transform = `translateX(${G.dx}px)`;
+    }
+  });
+  const end = () => {
+    clearTimeout(G.timer);
+    if (G.el && G.mode === 'swipe') {
+      const w = G.el, m = w.querySelector('.memo');
+      m.style.transition = ''; m.style.transform = '';
+      w.classList.remove('sw-left', 'sw-right', 'swiping');
+      if (G.dx < -SW / 2) w.classList.add('sw-left');
+      else if (G.dx > SW / 2) w.classList.add('sw-right');
+      swOpen = w.classList.contains('sw-left') || w.classList.contains('sw-right') ? w : null;
+      G.skipClick = true;
+    }
+    G.el = null; G.mode = null;
+  };
+  box.addEventListener('pointerup', end);
+  box.addEventListener('pointercancel', end);
+  box.addEventListener('contextmenu', e => { if (e.target.closest('.memo-wrap')) e.preventDefault(); });
+}
+
+// ---------- 메모 누르기 ----------
 async function onMemoClick(e) {
-  const li = e.target.closest('.memo'); if (!li) return;
-  const m = memos.find(x => x.id === li.dataset.id); if (!m) return;
+  const w = e.target.closest('.memo-wrap'); if (!w) return;
+  const m = memos.find(x => x.id === w.dataset.id); if (!m) return;
   const act = e.target.closest('button')?.dataset.act;
+  if (act === 'swdel') { swOpen = null; deleteMemos([m.id]); return; }
+  if (G.skipClick) { G.skipClick = false; return; } // 밀기·꾹 누르기를 끝낼 때 생기는 클릭은 무시
+  if (selectMode) {
+    selected.has(m.id) ? selected.delete(m.id) : selected.add(m.id);
+    w.classList.toggle('selected', selected.has(m.id));
+    w.querySelector('.ck')?.classList.toggle('on', selected.has(m.id));
+    updateSelBar();
+    return;
+  }
+  if (swOpen) { closeSwipe(); return; }
   if (!act) {
     openIds.has(m.id) ? openIds.delete(m.id) : openIds.add(m.id);
-    li.classList.toggle('open');
+    w.querySelector('.memo').classList.toggle('open');
     return;
   }
   if (act === 'done') m.done = !m.done;
@@ -470,13 +682,7 @@ async function onMemoClick(e) {
     if (!S.key) { toast('설정에서 AI 키를 먼저 넣어주세요'); return; }
     m.status = 'pending'; m.error = null;
   }
-  if (act === 'del') {
-    if (!confirm('이 메모를 삭제할까요? 되돌릴 수 없어요.')) return;
-    await DB.delMany([m.id]);
-    memos = memos.filter(x => x !== m);
-    if (lastResultIds) lastResultIds = lastResultIds.filter(id => id !== m.id);
-    render(); return;
-  }
+  if (act === 'del') { deleteMemos([m.id]); return; }
   m.updatedAt = Date.now();
   await DB.put(m);
   render();
@@ -617,7 +823,7 @@ function parseDate(s) {
 }
 function rowsToMemos(rows, category) {
   const header = rows[0].map(h => h.trim());
-  const dueIdx = header.findIndex(h => /기한|마감|날짜|언제|일정|date|due|deadline/i.test(h));
+  const dueIdx = header.findIndex(h => /기한|마감|날짜|언제|일정|예정|date|due|deadline/i.test(h));
   const statusIdx = header.findIndex(h => /상태|status|완료|구매|done|체크/i.test(h));
   const now = Date.now();
   return rows.slice(1).map((r, i) => {
@@ -671,10 +877,13 @@ async function importCSV(file) {
         catch (e) { note = ' · AI 정리 실패로 원문 그대로 가져왔어요: ' + e.message; }
       }
     }
-    const old = memos.filter(m => m.source === 'notion' && m.importKey === category).map(m => m.id);
-    await DB.delMany(old);
+    const isOld = m => m.source === 'notion' && m.importKey === category;
+    const old = memos.filter(isOld).map(m => m.id);
+    const oldTrash = trash.filter(isOld).map(m => m.id);
+    await DB.delMany(old.concat(oldTrash));
     await DB.putMany(items);
-    memos = memos.filter(m => !old.includes(m.id)).concat(items);
+    memos = memos.filter(m => !isOld(m)).concat(items);
+    trash = trash.filter(m => !isOld(m));
     sortMemos(); addCategory(category);
     state.filter = category;
     render();
@@ -687,7 +896,7 @@ async function importCSV(file) {
 
 // ---------- 백업 ----------
 function backupBlob() {
-  const data = { app: 'ai-memo', version: 1, exportedAt: new Date().toISOString(), categories: savedCats(), memos };
+  const data = { app: 'ai-memo', version: 1, exportedAt: new Date().toISOString(), categories: savedCats(), memos: memos.concat(trash) };
   return new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
 }
 const backupName = () => `메모백업-${ymd(new Date())}.json`;
@@ -709,7 +918,7 @@ async function importBackup(file) {
     const data = JSON.parse(await readText(file));
     const list = Array.isArray(data) ? data : data.memos;
     if (!Array.isArray(list)) throw new Error('메모 백업 파일이 아니에요');
-    const byId = new Map(memos.map(m => [m.id, m]));
+    const byId = new Map(memos.concat(trash).map(m => [m.id, m]));
     const changed = [];
     for (const m of list) {
       if (!m || !m.id || typeof m.raw !== 'string') continue;
@@ -717,7 +926,8 @@ async function importBackup(file) {
       if (!cur || (m.updatedAt || 0) > (cur.updatedAt || 0)) { byId.set(m.id, m); changed.push(m); }
     }
     await DB.putMany(changed);
-    memos = [...byId.values()]; sortMemos();
+    const all = [...byId.values()];
+    memos = all.filter(m => !m.deletedAt); trash = all.filter(m => m.deletedAt); sortMemos();
     (data.categories || []).forEach(addCategory);
     render();
     $('#backupHint').textContent = `백업에서 ${changed.length}개를 불러왔어요`;
@@ -756,7 +966,7 @@ function saveSettings() {
 // ---------- 화면 전환 ----------
 function showView(v) {
   document.querySelectorAll('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
-  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === (v === 'trash' ? 'settings' : v)));
   window.scrollTo(0, 0);
 }
 
@@ -774,6 +984,40 @@ $('#chips').addEventListener('click', e => { const c = e.target.closest('.chip')
 $('#hideDone').addEventListener('change', e => { state.hideDone = e.target.checked; localStorage.setItem('hide_done', e.target.checked ? '1' : '0'); render(); });
 $('#list').addEventListener('click', onMemoClick);
 $('#results').addEventListener('click', onMemoClick);
+bindGestures($('#list'));
+bindGestures($('#results'));
+document.addEventListener('click', e => { if (swOpen && !e.target.closest('.memo-wrap')) closeSwipe(); });
+$('#selCancel').addEventListener('click', () => exitSelect());
+$('#selAll').addEventListener('click', () => {
+  const ids = currentIds();
+  if (ids.length && ids.every(id => selected.has(id))) ids.forEach(id => selected.delete(id));
+  else ids.forEach(id => selected.add(id));
+  render();
+});
+$('#selDel').addEventListener('click', async () => {
+  if (!selected.size) { toast('삭제할 메모를 골라주세요'); return; }
+  if (!confirm(`메모 ${selected.size}개를 삭제할까요?`)) return;
+  const ids = [...selected];
+  exitSelect();
+  await deleteMemos(ids);
+});
+window.addEventListener('popstate', () => { if (selectMode) exitSelect(true); });
+$('#openTrashBtn').addEventListener('click', () => { showView('trash'); renderTrash(); });
+$('#trashBack').addEventListener('click', () => showView('settings'));
+$('#trashEmpty').addEventListener('click', async () => {
+  if (!trash.length) { toast('휴지통이 비어 있어요'); return; }
+  if (!confirm(`휴지통의 메모 ${trash.length}개를 영구 삭제할까요? 되돌릴 수 없어요.`)) return;
+  await purgeMemos(trash.map(m => m.id)); toast('휴지통을 비웠어요');
+});
+$('#trashList').addEventListener('click', async e => {
+  const act = e.target.closest('button')?.dataset.act; if (!act) return;
+  const id = e.target.closest('.trash-item').dataset.id;
+  if (act === 'restore') { await restoreMemos([id]); toast('복원했어요'); }
+  if (act === 'purge') {
+    if (!confirm('이 메모를 영구 삭제할까요? 되돌릴 수 없어요.')) return;
+    await purgeMemos([id]); toast('영구 삭제했어요');
+  }
+});
 $('#q').addEventListener('input', localSearch);
 $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') askAI(); });
 $('#askBtn').addEventListener('click', askAI);
@@ -796,7 +1040,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) proc
   $('#modelInput').value = S.model;
   $('#keyInput').placeholder = S.key ? 'API 키 저장됨 (바꾸려면 새로 입력)' : 'API 키';
   $('#autoSave').checked = S.autoSave;
-  try { memos = await DB.all(); } catch (e) { toast('저장소를 열지 못했어요: ' + e.message, 4000); }
+  try { const all = await DB.all(); memos = all.filter(m => !m.deletedAt); trash = all.filter(m => m.deletedAt); }
+  catch (e) { toast('저장소를 열지 못했어요: ' + e.message, 4000); }
+  try { await purgeExpired(); } catch {}
   sortMemos();
   render();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
