@@ -644,6 +644,7 @@ function memoHTML(m, open) {
       ${m.error ? `<div class="err">${esc(m.error)}</div>` : ''}
       <div class="actions">
         ${['open', 'done', 'hold'].filter(x => x !== st).map(x => `<button data-act="st-${x}">${ST[x]} 처리</button>`).join('')}
+        ${m.due ? '<button data-act="cal">캘린더에 추가</button>' : ''}
         <button data-act="cat">카테고리</button>
         <button data-act="edit">원문 수정</button>
         <button data-act="redo">다시 정리</button>
@@ -875,6 +876,7 @@ async function onMemoClick(e) {
     m.status = 'pending'; m.error = null;
   }
   if (act === 'del') { deleteMemos([m.id]); return; }
+  if (act === 'cal') { addToCalendar(m); return; }
   m.updatedAt = Date.now();
   await DB.put(m);
   render();
@@ -1169,6 +1171,37 @@ function backupBlob() {
   return new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
 }
 const backupName = () => `메모백업-${ymd(new Date())}.json`;
+// ---------- 캘린더에 추가 ----------
+// 안드로이드: 폰의 "일정 추가" 화면을 열어 캘린더 앱(네이버 캘린더, 삼성 캘린더 등)을 고르게 함
+// 그 밖의 기기: 일정 파일(.ics)을 내려받게 함
+function calTitle(m) { return (m.title && m.title.length > 3 ? m.title : m.text).slice(0, 100); }
+function calDesc(m) { return `${m.text}\n\n원문: ${m.raw}\n(AI 메모에서 추가)`; }
+function openIntent(url) { location.href = url; }
+function addToCalendar(m) {
+  if (!m.due) return;
+  const [y, mo, d] = m.due.split('-').map(Number);
+  // 종일 일정은 캘린더 앱마다 날짜가 하루 밀리는 경우가 있어, 기한 날 오전 9~10시 일정으로 넣음
+  const start = new Date(y, mo - 1, d, 9, 0).getTime(), end = start + 3600000;
+  if (/Android/i.test(navigator.userAgent)) {
+    const e = encodeURIComponent;
+    openIntent('intent:#Intent;action=android.intent.action.INSERT;type=vnd.android.cursor.item/event;'
+      + `S.title=${e(calTitle(m))};S.description=${e(calDesc(m))};l.beginTime=${start};l.endTime=${end};end`);
+    toast('캘린더 앱을 고르고 저장을 눌러주세요', 4000);
+    return;
+  }
+  const t = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//AI 메모//KO', 'BEGIN:VEVENT',
+    `UID:${m.id}@ai-memo`, `DTSTAMP:${t(Date.now())}`, `DTSTART:${t(start)}`, `DTEND:${t(end)}`,
+    `SUMMARY:${calTitle(m).replace(/[,;\\]/g, c => '\\' + c)}`,
+    `DESCRIPTION:${calDesc(m).replace(/[,;\\]/g, c => '\\' + c).replace(/\n/g, '\\n')}`,
+    'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+  a.download = `ai-memo-${m.due}.ics`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast('일정 파일을 받았어요 · 열어서 캘린더에 추가하세요', 4000);
+}
+
 function exportBackup() {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(backupBlob()); a.download = backupName(); a.click();
