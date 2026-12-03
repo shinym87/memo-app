@@ -644,7 +644,7 @@ function memoHTML(m, open) {
       ${m.error ? `<div class="err">${esc(m.error)}</div>` : ''}
       <div class="actions">
         ${['open', 'done', 'hold'].filter(x => x !== st).map(x => `<button data-act="st-${x}">${ST[x]} 처리</button>`).join('')}
-        ${m.due ? '<button data-act="cal">캘린더에 추가</button>' : ''}
+        ${m.due ? '<button data-act="cal">구글 캘린더에 추가</button>' : ''}
         <button data-act="cat">카테고리</button>
         <button data-act="edit">원문 수정</button>
         <button data-act="redo">다시 정리</button>
@@ -1171,46 +1171,25 @@ function backupBlob() {
   return new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
 }
 const backupName = () => `메모백업-${ymd(new Date())}.json`;
-// ---------- 캘린더에 추가 ----------
-// 일정 파일(.ics)을 만들어 폰의 공유 창으로 보냄 → 사용자가 캘린더 앱(네이버 캘린더, 삼성 캘린더 등)을 고름
-// 공유가 안 되는 기기(PC 등)에서는 일정 파일을 내려받음
-// (참고: 크롬은 웹에서 폰의 "일정 추가" 화면을 바로 여는 것을 막기 때문에 이 방식을 씀)
+// ---------- 구글 캘린더에 추가 ----------
+// 구글 캘린더의 "일정 추가" 화면을 제목·날짜·내용이 채워진 채로 연다 (로그인·서버·파일 없음)
+// 일정 확인용이라 기한 날의 종일 일정으로 넣는다
 function calTitle(m) { return (m.title && m.title.length > 3 ? m.title : m.text).slice(0, 100); }
-function calDesc(m) { return `${m.text}\n\n원문: ${m.raw}\n(AI 메모에서 추가)`; }
-function calFile(m) {
+function calUrl(m) {
   const [y, mo, d] = m.due.split('-').map(Number);
-  // 종일 일정은 캘린더 앱마다 날짜가 하루 밀리는 경우가 있어, 기한 날 오전 9~10시 일정으로 넣음
-  const start = new Date(y, mo - 1, d, 9, 0).getTime(), end = start + 3600000;
-  const t = ms => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  const txt = v => v.replace(/[,;\\]/g, c => '\\' + c).replace(/\n/g, '\\n');
-  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//AI Memo//KO', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
-    `UID:${m.id}@ai-memo`, `DTSTAMP:${t(Date.now())}`, `DTSTART:${t(start)}`, `DTEND:${t(end)}`,
-    `SUMMARY:${txt(calTitle(m))}`, `DESCRIPTION:${txt(calDesc(m))}`,
-    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${txt(calTitle(m))}`, 'TRIGGER:PT0M', 'END:VALARM',
-    'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
-  return new File([ics], `ai-memo-${m.due}.ics`, { type: 'text/calendar' });
+  const day = dt => `${dt.getFullYear()}${pad(dt.getMonth() + 1)}${pad(dt.getDate())}`;
+  const start = new Date(y, mo - 1, d), next = new Date(y, mo - 1, d + 1); // 종일 일정은 끝 날짜를 다음 날로
+  const q = new URLSearchParams({
+    action: 'TEMPLATE', text: calTitle(m), dates: `${day(start)}/${day(next)}`,
+    details: `${m.text}\n\n원문: ${m.raw}\n(AI 메모에서 추가)`,
+  });
+  return 'https://calendar.google.com/calendar/render?' + q.toString();
 }
-function downloadFile(file) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(file); a.download = file.name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-}
-async function addToCalendar(m) {
+function openUrl(url) { window.open(url, '_blank', 'noopener'); }
+function addToCalendar(m) {
   if (!m.due) return;
-  const file = calFile(m);
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try {
-      await navigator.share({ files: [file], title: calTitle(m) });
-      toast('캘린더 앱에서 저장을 눌러주세요', 4000);
-    } catch (e) {
-      if (e.name === 'AbortError') return; // 사용자가 공유 창을 닫음
-      downloadFile(file);
-      toast('일정 파일을 받았어요 · 알림창이나 다운로드에서 열어주세요', 4500);
-    }
-    return;
-  }
-  downloadFile(file);
-  toast('일정 파일을 받았어요 · 열어서 캘린더에 추가하세요', 4500);
+  openUrl(calUrl(m));
+  toast('구글 캘린더에서 저장을 눌러주세요', 4000);
 }
 
 function exportBackup() {
