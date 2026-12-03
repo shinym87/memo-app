@@ -281,6 +281,7 @@
       <div id="catManage" class="badges"></div>
       <div class="btns"><button id="addCatBtn">카테고리 추가</button></div>
     </div>
+      <div id="appVersion" class="hint" style="text-align:center;margin:16px 0 8px"></div>
   </section>
   <!-- 휴지통 -->
   <section id="view-trash" class="view">
@@ -315,6 +316,7 @@
 'use strict';
 const DEFAULT_CATS = ['육아', '업무', '아이디어', '생활'];
 const TYPES = ['할 일', '아이디어', '정보', '생각'];
+const APP_VERSION = '2026-12-03 · 캘린더 바로 저장'; // 고칠 때마다 바꿔서 폰에 새 버전이 들어왔는지 확인
 const WD = '일월화수목금토';
 
 const $ = s => document.querySelector(s);
@@ -1590,6 +1592,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) proc
   render();
   renderSync();
   prepareGoogle();
+  $('#appVersion').textContent = '앱 버전: ' + APP_VERSION;
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   const p = new URLSearchParams(location.search);
   if (p.get('view') === 'search') { showView('search'); $('#q').focus(); }
